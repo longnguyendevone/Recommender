@@ -131,3 +131,13 @@ npm install
   ```powershell
   .venv\Scripts\python.exe scripts/package_submission.py
   ```
+
+---
+
+## 7. Detailed Documentation
+
+- **English Technical Documentation:** [docs/PROJECT_DOCUMENTATION_EN.md](docs/PROJECT_DOCUMENTATION_EN.md)
+- **Vietnamese Technical Documentation:** [docs/PROJECT_DOCUMENTATION_VI.md](docs/PROJECT_DOCUMENTATION_VI.md)
+- **15-Minute Presentation & Live Demo Script:** [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)
+- **LaTeX Academic Report Template:** [docs/report_template.tex](docs/report_template.tex)
+- **Architecture Diagram (Mermaid):** [docs/architecture.mmd](docs/architecture.mmd)
