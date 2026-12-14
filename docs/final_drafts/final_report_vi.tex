@@ -1,0 +1,315 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+\usepackage[vietnamese]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{geometry}
+\usepackage{float}
+\usepackage{fancyhdr}
+\geometry{margin=2.3cm}
+
+\graphicspath{{../../artifacts/}{../../artifacts/eda/}{../../artifacts/experiments/}{./}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\footnotesize HUST SoICT -- IT4613 Hệ Gợi Ý}
+\rhead{\footnotesize Next-POI Tourist Recommendation (NYC)}
+\cfoot{\thepage}
+
+\begin{document}
+
+%=============================================================================
+% TRANG BIA HUST / SOICT
+%=============================================================================
+\begin{titlepage}
+\begin{center}
+  {\large \textbf{ĐẠI HỌC BÁCH KHOA HÀ NỘI}}\\[0.3em]
+  {\large \textbf{TRƯỜNG CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG}}\\[2.2cm]
+
+  {\large BÁO CÁO BÀI TẬP LỚN HỌC PHẦN}\\[0.4em]
+  {\LARGE \textbf{HỆ GỢI Ý (IT4613)}}\\[1.8cm]
+
+  \rule{\linewidth}{0.5mm}\\[0.6em]
+  {\Large \textbf{HỆ THỐNG GỢI Ý ĐỊA ĐIỂM DU LỊCH TIẾP THEO THEO NGỮ CẢNH TẠI NEW YORK}}\\[0.5em]
+  {\normalsize Từ Baselines Cổ điển đến Spatio-Temporal Transformers, Graph Contrastive Learning và Two-Stage LambdaRank (v1 $\rightarrow$ v2)}\\[0.6em]
+  \rule{\linewidth}{0.5mm}\\[2.2cm]
+
+  \begin{tabular}{rl}
+    \textbf{Mã lớp học phần:} & [Điền mã lớp] \\
+    \textbf{Giảng viên hướng dẫn:} & [Điền tên GVHD] \\
+    \textbf{Nhóm thực hiện:} & [Điền tên nhóm] \\
+    \textbf{Thành viên -- MSSV:} & [Họ tên 1 -- MSSV] \\
+                                  & [Họ tên 2 -- MSSV] \\
+                                  & [Họ tên 3 -- MSSV] \\
+                                  & [Họ tên 4 -- MSSV] \\
+    \textbf{Nhánh Git đối chiếu:} & \texttt{archive/v1-baseline} (v1), \texttt{feat/recsys-v2-upgrades} (v2) \\
+  \end{tabular}
+
+  \vfill
+  {\normalsize Hà Nội, tháng 12 năm 2026}
+\end{center}
+\end{titlepage}
+
+%=============================================================================
+% PHAN MO DAU (SO LA MA)
+%=============================================================================
+\pagenumbering{roman}
+
+\section*{Tóm tắt}
+\addcontentsline{toc}{section}{Tóm tắt}
+Bài toán Next-POI recommendation trong du lịch đô thị đòi hỏi mô hình hóa đồng thời chuỗi chuyển tiếp hành vi, ngữ nghĩa danh mục, tương tác người dùng--địa điểm, và ràng buộc khoảng cách địa lý dưới giới hạn nghiêm ngặt về phần cứng và độ trễ phục vụ. Trên bộ dữ liệu chuẩn \texttt{CRUISEResearchGroup/Massive-STEPS-New-York} (\texttt{tabular}; 272.368 check-in, 92.041 hành trình, 39.113 POI huấn luyện), đồ án này xây dựng và đánh giá hệ thống Next-POI hoàn chỉnh qua hai phiên bản (\texttt{v1} và \texttt{v2}) dưới chuẩn giao diện thống nhất \texttt{BaseRecommender} và giao thức \textbf{full-ranking} trên toàn danh mục (không dùng negative sampling khi đánh giá).
+
+Phiên bản \texttt{v2} mở rộng từ 8 mô hình nền tảng lên \textbf{12 mô hình}, bổ sung \texttt{TransitionGraph} (đồ thị chuyển tiếp toàn cục phạt độ phổ biến + PIF + khung giờ), \texttt{LightGCL} (Graph Contrastive Learning dùng SVD rút gọn), \texttt{STSASRecPlus} (pairwise spatial-temporal self-attention, long-term user gating, target-time rotation, Content Gate, Geo-Hard negatives và Logit-Adjusted Sampled Softmax), \texttt{CoSeRec} (tăng cường thích ứng độ dài theo ItemCF-IUF + địa lý), cùng \texttt{ltr\_lgbm} v2 (Stage-1 hợp 5 nguồn và 30 đặc trưng). Trên tập \texttt{test} gồm 18.409 hành trình, \textbf{\texttt{ltr\_lgbm} v2 đạt Recall@1 = 0.1578 (+79,1\% so với v1), Recall@10 = 0.3555 (+40,0\%), NDCG@10 = 0.2500 (+52,4\%), MRR@10 = 0.2170 (+59,4\%), và Coverage@10 = 0.6023} ($p_{\text{Holm}} < 10^{-100}$). Tại Manhattan, \texttt{NDCG@10} tăng từ 0.1448 lên 0.2259 (+56,0\%). Toàn bộ 12 mô hình chạy trên CPU qua FastAPI với độ trễ p95 $< 150\text{ ms}$, kèm giao diện React + Leaflet hỗ trợ TreeSHAP, Switching Hybrid, Constraint Relaxation và Dynamic Critiquing.
+
+\vspace{0.4em}
+\noindent\textbf{Từ khóa:} Next-POI Recommendation, Spatio-Temporal Self-Attention, Graph Contrastive Learning, Two-Stage LambdaRank, TreeSHAP, IPS/SNIPS, Cold-Start, Full-Ranking.
+
+\section*{Phân công công việc và Danh mục thuật ngữ}
+\addcontentsline{toc}{section}{Phân công công việc và Danh mục thuật ngữ}
+
+\begin{table}[H]
+\centering
+\caption{Bảng phân công công việc trong nhóm (mẫu điền thông tin thành viên).}
+\begin{tabular}{llp{6.2cm}cc}
+\toprule
+STT & Thành viên & Nhiệm vụ chính & Tỷ lệ & Đánh giá \\
+\midrule
+1 & [Họ tên 1 -- MSSV] & EDA, Preprocessing, Chống rò rỉ, Integrity Tests & [...\%] & [...] \\
+2 & [Họ tên 2 -- MSSV] & Baselines, TransitionGraph, LightGCL & [...\%] & [...] \\
+3 & [Họ tên 3 -- MSSV] & STSASRec+, CoSeRec, Ablations \& LTR v2 & [...\%] & [...] \\
+4 & [Họ tên 4 -- MSSV] & Statistical/Fairness Audits, FastAPI \& React UI & [...\%] & [...] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Thuật ngữ chuyên ngành giữ nguyên tiếng Anh:} Next-POI, cold-start, full-ranking, negative sampling, logit adjustment, self-attention, two-stage retrieval--reranking, LambdaRank, TreeSHAP, paired bootstrap, PIF (Personalized Item Frequency), OOV, ILD@10, IPS/SNIPS, JSD, Switching Hybrid, Constraint Relaxation, Repair Proposal, Dynamic Critiquing, Rocchio feedback, BallTree, Haversine, ItemCF-IUF.
+
+\tableofcontents
+\newpage
+
+%=============================================================================
+% NOI DUNG CHINH (SO A RAP)
+%=============================================================================
+\pagenumbering{arabic}
+
+\section{Giới thiệu bài toán}
+
+\subsection{Động lực nghiên cứu}
+Khác với gợi ý phim hoặc thương mại điện tử tĩnh, bài toán Next-POI trong du lịch đô thị chịu ba ràng buộc đặc thù:
+\begin{enumerate}
+  \item \textbf{Động học tuần tự gắn ngữ cảnh:} Check-in tạo thành hành trình có thứ tự thời gian (ví dụ: bảo tàng rồi đến quán cà phê gần kề), phụ thuộc mạnh vào khung giờ và khoảng cách thời gian giữa các điểm dừng.
+  \item \textbf{Ràng buộc vật lý theo không gian:} Địa điểm nổi tiếng ở xa vượt bán kính di chuyển (ví dụ $> 5\text{ km}$) ít giá trị thực tiễn cho nhu cầu đi bộ hiện tại.
+  \item \textbf{Độ thưa cực lớn và cold-start:} Hệ thống liên tục gặp người dùng mới (\texttt{cold\_user}) và địa điểm mới chưa xuất hiện trong tập huấn luyện (\texttt{cold\_item}, chiếm 8,89\% mục tiêu tập \texttt{test}).
+\end{enumerate}
+
+\subsection{Phát biểu bài toán (Problem Formulation)}
+Cho tập người dùng $\mathcal{U}$ và tập địa điểm $\mathcal{V}$, mỗi POI $v \in \mathcal{V}$ gồm danh mục $c_v$, tọa độ WGS84 $(\text{lat}_v, \text{lon}_v)$, tên và địa chỉ. Với chuỗi hành trình đã qua đến bước $t$:
+\[
+  S = \big((p_1, \tau_1), (p_2, \tau_2), \dots, (p_t, \tau_t)\big), \quad p_i \in \mathcal{V},
+\]
+cùng định danh $u \in \mathcal{U} \cup \{\text{cold-start}\}$, thời điểm dự kiến $h_{\text{next}}$ và ràng buộc tri thức (bán kính tối đa $R_{\max}$, danh mục ưu tiên $\mathcal{C}_{\text{pref}}$, tham số đa dạng $\lambda_{\text{MMR}} \in [0,1]$), hệ thống xếp hạng toàn danh mục $\mathcal{V}$ để dự đoán $p_{t+1}$.
+
+\subsection{Năm câu hỏi nghiên cứu (RQ1--RQ5)}
+\begin{itemize}
+  \item \textbf{RQ1 (Tiến bộ mô hình \& Ý nghĩa thống kê):} Các mô hình \texttt{v2} (\texttt{LightGCL}, \texttt{TransitionGraph}, \texttt{STSASRecPlus}, \texttt{CoSeRec}, \texttt{ltr\_lgbm} v2) có đạt mức tăng có ý nghĩa thống kê trên full-ranking 39.113 POI và đa seed so với \texttt{v1} không?
+  \item \textbf{RQ2 (Ablation):} Ngữ cảnh thời gian--không gian--danh mục và từng nguồn Stage-1 đóng góp thế nào vào chất lượng xếp hạng?
+  \item \textbf{RQ3 (Khắc phục nút thắt v1):} Làm sao xử lý tình trạng tụt \texttt{Recall@1} ở Weighted Hybrid, \texttt{CL4SRec} suy giảm trên chuỗi ngắn, trần thu hồi Stage-1 thấp (46,34\%) tại Manhattan và mất cân bằng gradient của \texttt{gBCE}?
+  \item \textbf{RQ4 (Lát cắt, Cold-Start \& Beyond-Accuracy):} Mô hình hoạt động ra sao trên từng độ dài chuỗi, Manhattan vs.\ ngoại thành, Head/Mid/Tail, IPS/SNIPS, Fairness JSD và 4.608 POI chưa từng thấy?
+  \item \textbf{RQ5 (Triển khai CPU \& Giải thích):} Hệ thống có phục vụ cả 12 mô hình trên CPU dưới 150 ms kèm TreeSHAP, Switching Hybrid, Constraint Relaxation và Dynamic Critiquing?
+\end{itemize}
+
+\section{Cơ sở lý thuyết và Công trình liên quan}
+
+Thiết kế \texttt{v2} ánh xạ trực tiếp lý thuyết bài giảng IT4613 (TS.\ Ngô Văn Linh) và các nghiên cứu 2020--2025:
+\begin{itemize}
+  \item \textbf{Graph Contrastive CF (Bài giảng Ch.\ 3.2.5 \& Ch.\ 10.5.2):} \texttt{LightGCL} \cite{cai2023lightgcl} kết hợp lan truyền 2 lớp \texttt{LightGCN} \cite{he2020lightgcn} với nhánh tương phản toàn cục từ SVD rút gọn ($A' = U_q \Sigma_q V_q^\top$, $q = 16$), giúp giảm nhiễu thưa và kiềm chế thiên lệch phổ biến.
+  \item \textbf{Đồ thị chuyển tiếp \& PIF (Bài giảng Ch.\ 6.2.3):} Áp dụng độ tương đồng có điều kiện phạt độ phổ biến $\text{freq}(u \to v) / (\text{out}(u)^\alpha \cdot \text{in}(v)^\beta)$ và \texttt{GETNext} \cite{yang2022getnext} kết hợp \texttt{PIF} từ \texttt{STAN} \cite{luo2021stan}.
+  \item \textbf{Tuần tự ngữ cảnh \& Học tương phản (Bài giảng Ch.\ 6, 9, 10):} \texttt{STSASRecPlus} tích hợp khoảng cách không gian--thời gian từng cặp kiểu \texttt{TiSASRec} \cite{li2020tisasrec} / \texttt{STAN}, hợp nhất người dùng dài hạn kiểu \texttt{LSTUR}, xoay truy vấn theo giờ mục tiêu kiểu \texttt{ROTAN} \cite{feng2024rotan}, Geo-Hard Negatives kiểu \texttt{GeoSAN} \cite{lian2020geosan} và Logit Adjustment kiểu \texttt{LoTNext} \cite{xu2024lotnext}. \texttt{CoSeRec} \cite{liu2022coserec} dùng phép \textit{Insert/Substitute} theo \texttt{ItemCF-IUF} và \textit{SimCSE dropout view}.
+  \item \textbf{Hệ lai, Tri thức \& Kiểm toán (Bài giảng Ch.\ 1, 5, 7, 8):} Triển khai \texttt{Cascade Hybrid}, \texttt{Switching Hybrid}, \texttt{Constraint Relaxation \& Repair Proposals}, \texttt{Dynamic Critiquing / Rocchio}, cùng \texttt{IPS/SNIPS} (propensity $p_i = \text{clip}((\text{pop}_i / \max \text{pop})^{0.5}, 0.01, 1.0)$) và phân kỳ Jensen--Shannon (\texttt{JSD}).
+\end{itemize}
+
+\section{Dữ liệu, EDA và Chống rò rỉ dữ liệu}
+
+\subsection{Phân chia dữ liệu chuẩn}
+Chúng tôi giữ nguyên ba tập chia chính thức của \texttt{CRUISEResearchGroup/Massive-STEPS-New-York} (\texttt{tabular}, lọc hành trình độ dài $\ge 2$).
+
+\begin{table}[H]
+\centering
+\caption{Thống kê các tập dữ liệu Massive-STEPS New York (\texttt{tabular}).}
+\begin{tabular}{lrrrrrr}
+\toprule
+Tập & Check-in & Trails ($\ge 2$) & Users & POIs & Danh mục & Tỷ lệ OOV Target \\
+\midrule
+\texttt{train} & 190.740 & 64.428 & 6.917 & 39.113 & 569 & 0,00\% \\
+\texttt{validation} & 27.201 & 9.204 & 3.874 & 13.306 & 464 & 9,18\% \\
+\texttt{test} & 54.427 & 18.409 & 6.227 & 20.416 & 502 & 8,89\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Phát hiện từ EDA và Tiền xử lý}
+\begin{enumerate}
+  \item \textbf{Độ thưa cực cao:} 129.137 cặp User--POI trên ma trận $6.917 \times 39.113$ (mật độ \textbf{0,048\%}).
+  \item \textbf{Chuỗi ngắn chiếm đa số:} 58,6\% tập \texttt{test} (10.798 trails) có độ dài 2 (chỉ 1 điểm lịch sử); 10,95\% (2.016 trails) có $\ge 5$ điểm.
+  \item \textbf{Tập trung tại Manhattan:} 75,5\% điểm neo tập \texttt{test} (13.891) ở Manhattan; 24,5\% (4.518) ở ngoại thành.
+  \item \textbf{Khuyết dữ liệu đồng thời:} 7,2\% dòng thiếu đồng thời \texttt{latitude}, \texttt{longitude} và \texttt{name}, được điền khuyết tất định qua tọa độ và danh mục cấp thành phố (khuyết 0 dòng). Toàn bộ ánh xạ ($0=\text{PAD}, 1=\text{OOV}$) và \texttt{BallTree} Haversine chỉ dựng trên \texttt{train}; kiểm tra tự động qua \texttt{tests/test\_data\_integrity.py}.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.48\linewidth]{trajectory_length_dist.png}\hfill
+\includegraphics[width=0.48\linewidth]{top_categories.png}
+\caption{Phân bố độ dài hành trình và Top danh mục POI tại NYC.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\linewidth]{spatial_heatmap.png}
+\caption{Bản đồ mật độ không gian các điểm check-in tại New York.}
+\end{figure}
+
+\section{Phương pháp và Kiến trúc hệ thống}
+
+\subsection{Khắc phục Stage-1 và Kiến trúc hai giai đoạn v2}
+Trong \texttt{v1}, Stage-1 lọc bán kính 15 km rồi cắt Top-400 thuần theo \texttt{global\_pop}, làm Manhattan bị nghẽn và chỉ đạt validation recall 46,34\%. Ở \texttt{v2}, Stage-1 hợp nhất \textbf{5 nguồn}: (1) \textbf{Nearest-150} theo khoảng cách Haversine thực; (2) Top-150 phổ biến trong 5 km; (3) Top-100 \texttt{TransitionGraph}; (4) Hợp Top-80 \texttt{STSASRecPlus}, Top-60 \texttt{CoSeRec}, Top-60 \texttt{LightGCL}, Top-60 \texttt{SASRec}, Top-40 \texttt{CF-BPR}; (5) Top-50 \texttt{PIF} cá nhân. Nhờ đó, \textbf{Stage-1 validation recall tăng lên 60,81\%}.
+
+\subsection{Các mô hình nâng cấp chính}
+\begin{itemize}
+  \item \textbf{\texttt{TransitionGraph}:} Ma trận chuyển tiếp có hướng chuẩn hóa phạt độ phổ biến ($\alpha=0,5, \beta=0,35$), xác suất danh mục theo 6 khung giờ 4 tiếng, \texttt{PIF}, \texttt{user\_centroids}, và phổ biến theo khung giờ.
+  \item \textbf{\texttt{LightGCL}:} 2 lớp LightGCN + SVD rút gọn ($q=16$), huấn luyện với \textbf{16 mẫu âm BPR} và \texttt{cl\_weight=0.02} (peak VRAM 222,67 MB).
+  \item \textbf{\texttt{STSASRecPlus}:} Tích hợp 16 mức xô khoảng cách không gian và thời gian từng cặp vào attention logits, hợp nhất \texttt{user\_emb} (với 20\% \texttt{user\_dropout}), xoay 2D theo giờ mục tiêu, và Content Gate phần dư (\texttt{id\_e + gate * meta\_e}) hỗ trợ cold-item. Do \texttt{gBCE} tổng 64 mẫu âm gây mất cân bằng gradient 255:1 (\texttt{val\_NDCG@10 = 0.0806}), việc chuyển sang \textbf{Logit-Adjusted Sampled Softmax ($\tau_{la}=0,10$) + 15\% GPU Geo-Hard Negatives} nâng \texttt{val\_NDCG@10} lên \textbf{0,1184} (peak VRAM 260,42 MB).
+  \item \textbf{\texttt{CoSeRec}:} Xây dựng bảng 8 POI tương đồng gần nhất theo ItemCF-IUF + địa lý + danh mục; chuỗi ngắn ($\le 3$) chỉ dùng \textit{Insert/Substitute} và \textit{SimCSE dropout view}, tránh phá vỡ chuỗi ngắn (peak VRAM 508,98 MB).
+  \item \textbf{\texttt{ltr\_lgbm} v2:} Mở rộng lên \textbf{30 đặc trưng}, dừng sớm ở cây 47 trên tập \texttt{validation}. Các đặc trưng gain cao nhất: \texttt{user\_poi\_pif\_log} (51,54\%), \texttt{lightgcl\_rank\_inv} (11,01\%), \texttt{dist\_km} (5,21\%), \texttt{st\_plus\_rank\_inv} (5,20\%), \texttt{coserec\_rank\_inv} (3,60\%).
+\end{itemize}
+
+\section{Thực nghiệm, Kết quả và Thảo luận}
+
+\subsection{Bảng chuẩn Full-Ranking trên tập Test (18.409 trails, 39.113 POIs)}
+
+\begin{table}[H]
+\centering
+\caption{Kết quả full-ranking trên tập Test (in đậm: tốt nhất; gạch chân: thứ nhì).}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+Mô hình & R@1 $\uparrow$ & R@5 $\uparrow$ & R@10 $\uparrow$ & NDCG@5 $\uparrow$ & NDCG@10 $\uparrow$ & MRR@10 $\uparrow$ & Cov@10 $\uparrow$ & In-Voc R@10 $\uparrow$ \\
+\midrule
+\texttt{popularity} (v1) & 0.0138 & 0.0425 & 0.0648 & 0.0283 & 0.0355 & 0.0266 & 0.0184 & 0.0711 \\
+\texttt{cf\_bpr} (v1) & 0.0169 & 0.0545 & 0.0859 & 0.0356 & 0.0457 & 0.0335 & 0.2135 & 0.0943 \\
+\texttt{content\_based} (v1) & 0.0022 & 0.0183 & 0.0294 & 0.0106 & 0.0142 & 0.0095 & \textbf{0.8190} & 0.0323 \\
+\texttt{lightgcl} (v2 mới) & 0.0144 & 0.0681 & 0.1251 & 0.0409 & 0.0590 & 0.0393 & 0.3940 & 0.1373 \\
+\texttt{sequential} (SASRec v1) & 0.0259 & 0.1225 & 0.1626 & 0.0771 & 0.0901 & 0.0674 & 0.3616 & 0.1785 \\
+\texttt{sequential\_cl} (CL4SRec v1) & 0.0253 & 0.1225 & 0.1600 & 0.0768 & 0.0890 & 0.0666 & 0.3537 & 0.1756 \\
+\texttt{coserec} (v2 mới) & 0.0595 & 0.1313 & 0.1649 & 0.0971 & 0.1080 & 0.0903 & 0.4193 & 0.1809 \\
+\texttt{st\_sasrec\_plus} (v2 mới) & 0.0671 & 0.1461 & 0.1821 & 0.1088 & 0.1205 & 0.1012 & 0.4132 & 0.1998 \\
+\texttt{hybrid} (Weighted v1) & 0.0121 & 0.1467 & 0.1989 & 0.0836 & 0.1006 & 0.0697 & 0.4297 & 0.2183 \\
+\texttt{hybrid\_rrf} (v1) & 0.0148 & 0.1334 & 0.1740 & 0.0781 & 0.0913 & 0.0652 & 0.3729 & 0.1910 \\
+\texttt{transition\_graph} (v2 mới) & \underline{0.1141} & \underline{0.2460} & \underline{0.3068} & \underline{0.1825} & \underline{0.2021} & \underline{0.1696} & 0.5540 & \underline{0.3367} \\
+\texttt{ltr\_lgbm} v1 (snapshot) & 0.0881 & 0.2022 & 0.2539 & 0.1473 & 0.1641 & 0.1361 & 0.4520 & 0.2787 \\
+\textbf{\texttt{ltr\_lgbm} v2 (Tốt nhất)} & \textbf{0.1578} & \textbf{0.2951} & \textbf{0.3555} & \textbf{0.2305} & \textbf{0.2500} & \textbf{0.2170} & \underline{0.6023} & \textbf{0.3902} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.52\linewidth]{benchmark_comparison.png}\hfill
+\includegraphics[width=0.46\linewidth]{v1_vs_v2_comparison.png}
+\caption{Benchmark 12 mô hình (trái) và đối chiếu trực tiếp v1 với v2 (phải).}
+\end{figure}
+
+\subsection{Kiểm định thống kê, Độ ổn định và Ablation (RQ1--RQ3)}
+Trên 5.000 lần Paired Bootstrap và Wilcoxon hiệu chỉnh Holm-Bonferroni cho \texttt{NDCG@10}:
+\begin{itemize}
+  \item \texttt{ltr\_lgbm} v2 vs.\ v1: $+0.0859$, CI $[+0.0819, +0.0901]$, $p_{\text{Holm}} < 10^{-100}$.
+  \item \texttt{st\_sasrec\_plus} vs.\ \texttt{sequential}: $+0.0303$ (+33,7\%), $p_{\text{Holm}} = 3.34\times 10^{-75}$; \texttt{coserec} vs.\ \texttt{sequential\_cl}: $+0.0190$ (+21,3\%), $p_{\text{Holm}} = 4.69\times 10^{-32}$.
+  \item \texttt{lightgcl} vs.\ \texttt{cf\_bpr}: $+0.0134$ (+29,1\%), $p_{\text{Holm}} = 2.53\times 10^{-20}$; \texttt{transition\_graph} vs.\ \texttt{popularity}: $+0.1666$, $p_{\text{Holm}} < 10^{-100}$.
+  \item \textbf{Ổn định 3 seed (42, 43, 44):} \texttt{ltr\_lgbm} v2 đạt \texttt{NDCG@10 = $0.2510 \pm 0.0059$}, \texttt{Recall@10 = $0.3561 \pm 0.0048$} (v1 là $0.1638 \pm 0.0013$).
+  \item \textbf{Ablation:} Bỏ \texttt{sequential} khỏi Hybrid kéo \texttt{NDCG@10} xuống 0.0728, trong khi bỏ \texttt{content} tăng nhẹ lên 0.1043; ở \texttt{SASRec}, ngữ cảnh đẩy \texttt{Recall@1} +35,6\% (0.0259 vs.\ 0.0191) trong khi \texttt{id\_only} giữ \texttt{Recall@10 = 0.1720}.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\linewidth]{ablation_chart.png}
+\caption{Phân rã thành phần của Hybrid và các biến thể ngữ cảnh SASRec.}
+\end{figure}
+
+\subsection{Lát cắt, Head/Mid/Tail, IPS/SNIPS, Fairness và Cold-Item (RQ4)}
+\begin{itemize}
+  \item \textbf{Theo lát cắt:} Trên \texttt{manhattan} (13.891 queries), \texttt{ltr\_lgbm} tăng \texttt{NDCG@10} từ 0.1448 lên \textbf{0.2259} (+56,0\%); \texttt{long\_trail} (2.016) tăng từ 0.2031 lên \textbf{0.3087} (\texttt{R@10 = 0.4355}); \texttt{short\_trail} (10.798) từ 0.1579 lên \textbf{0.2381} (+50,8\%). Trên 11 truy vấn \texttt{cold\_user}, \texttt{ltr\_lgbm} offline đạt 0.0000 do thiếu lịch sử lẫn user embedding.
+  \item \textbf{Head / Mid / Tail \& Beyond-Accuracy:} \texttt{ltr\_lgbm} v2 đạt \texttt{NDCG@10} lần lượt là 0.3189 (Head), 0.1911 (Mid), và 0.0735 / \texttt{R@10 = 0.1477} (Tail); \texttt{lightgcl} đạt \texttt{Tail R@10 = 0.1129} (gấp 11,7 lần \texttt{cf\_bpr}). \texttt{ltr\_lgbm} v2 giảm \texttt{Top1Pct\_Pop\_Share} từ 38,78\% xuống \textbf{31,03\%}, tăng \texttt{LongTail\_Ratio} lên \textbf{20,87\%} và \texttt{Novelty@10 = 13.03}.
+  \item \textbf{IPS/SNIPS \& Fairness:} \texttt{ltr\_lgbm} v2 dẫn đầu với \texttt{SNIPS\_NDCG@10 = 0.2078} (\texttt{SNIPS\_R@10 = 0.3078}); giữ \texttt{Geo\_Exposure\_Gap = 0.0114} (76,59\% vs.\ 75,46\% Manhattan thực) và phủ 490/569 danh mục (\texttt{Category\_Exposure\_JSD = 0.0114}; \texttt{st\_sasrec\_plus} thấp nhất ở 0.0098).
+  \item \textbf{Cold-Item (4.608 POI mới):} \texttt{spatial\_only} đạt \texttt{NDCG@10 = 0.1220}, tiếp theo là \texttt{st\_plus\_inductive\_spatial} đạt \textbf{0.1188} (\texttt{R@10 = 0.2097}, vượt \texttt{inductive\_content\_spatial} v1 0.0969) và đạt \texttt{Coverage@10 = 0.9201}.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{slice_performance.png}\hfill
+\includegraphics[width=0.49\linewidth]{head_mid_tail_chart.png}
+\caption{Hiệu năng theo lát cắt hành trình--địa lý (trái) và phân rã Head/Mid/Tail (phải).}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.68\linewidth]{accuracy_vs_novelty.png}
+\caption{Quan hệ đánh đổi giữa Độ chính xác (\texttt{NDCG@10}) và Độ mới lạ (\texttt{Novelty@10}).}
+\end{figure}
+
+\subsection{Case Study định tính}
+Với \texttt{trail\_id = 2013\_1024340} kết thúc tại \texttt{Natalie Bakery} (Brooklyn), \texttt{popularity} gợi ý điểm xa (\texttt{Chinatown}), \texttt{sequential} lặp lại chính tiệm bánh, còn \texttt{ltr\_lgbm} chọn đúng \texttt{JP Bridal Wedding Gowns} ở hạng \#1. Ngược lại, ở \texttt{trail\_id = 2013\_1014086} quanh vùng Midtown dày đặc gần Times Square, mục tiêu \texttt{Industry Bar} bị các điểm thương mại phổ biến xung quanh lấn át.
+
+\section{Hệ thống thử nghiệm Web Prototype}
+Toàn bộ 12 mô hình được nạp sẵn trên CPU qua FastAPI với \texttt{Switching Hybrid} (\texttt{routing\_mode}: \texttt{ltr\_v2\_full}, \texttt{switching\_cold\_trail}, \texttt{switching\_cold\_gps}), tính đóng góp đặc trưng \texttt{TreeSHAP} (\texttt{pred\_contrib=True} trong $< 1\text{ ms}$), tự động nới lỏng ràng buộc (\texttt{Constraint Relaxation} kèm thông báo \texttt{Repair Proposal}), và tương tác \texttt{Dynamic Critiquing} (\texttt{Closer}, \texttt{More Novel}, \texttt{Diff Category}, \texttt{Similar Vibe}, \texttt{Dismiss}). Toàn bộ 15/15 kiểm thử trong \texttt{pytest tests/ -v} hoàn thành trong 21,36 giây với độ trễ p95 CPU $< 150\text{ ms}$; giao diện React build thành công 78 modules trong 2,34 giây.
+
+\section{Khó khăn, Đóng góp, Hạn chế và Hướng phát triển}
+
+\begin{table}[H]
+\centering
+\caption{Tổng hợp Khó khăn -- Nguyên nhân -- Giải pháp kỹ thuật.}
+\begin{tabular}{p{3.6cm}p{4.6cm}p{6.0cm}}
+\toprule
+Khó khăn & Nguyên nhân & Giải pháp \\
+\midrule
+Nghẽn Manhattan ở v1 & Stage-1 lấy 15 km rồi cắt Top-400 theo \texttt{global\_pop} & Hợp 5 nguồn giữ cứng Nearest-150 theo Haversine (\texttt{recall: 0.4634 -> 0.6081}) \\
+\texttt{gBCE} hội tụ chậm (0.0806) & Tổng 64 hạng tử âm gây lệch gradient 255:1 & Chuyển sang LA-Softmax ($\tau_{la}=0,10$) + 15\% Geo-Hard Negatives (\texttt{0.1205}) \\
+\texttt{CL4SRec} yếu trên chuỗi ngắn & \textit{Crop/Mask} phá chuỗi độ dài 2 (58,6\% test) & Nâng cấp lên \texttt{CoSeRec} (ItemCF-IUF \textit{Insert/Substitute} + SimCSE) \\
+Latency cold-start 155,35 ms & Copy embeddings và lặp MMR dạng scalar mỗi request & Cache ma trận embeddings lúc khởi động và vector hóa MMR \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Phân định nguồn gốc (Attribution):} Dữ liệu gốc \texttt{Massive-STEPS-New-York} và các thư viện (\texttt{PyTorch}, \texttt{implicit}, \texttt{LightGBM}, \texttt{FastAPI}, \texttt{React}, \texttt{Leaflet}) được tái sử dụng chuẩn; toàn bộ pipeline chống rò rỉ, 12 lớp mô hình, kiểm toán thống kê/IPS/Fairness, API CPU và giao diện bản đồ do nhóm tự phát triển.\\
+\textbf{Hạn chế \& Hướng phát triển:} Nhánh \texttt{cold\_user} offline thiếu lịch sử giao nhau ($n=11$); trong tương lai sẽ tích hợp mạng siêu đồ thị phiên \texttt{STHGCN}, nhúng văn bản review địa điểm và thu thập sở thích chủ động khi onboarding.
+
+\begin{thebibliography}{99}
+\bibitem{linh_notes} Ngô Văn Linh. \textit{Bài giảng học phần Hệ Gợi Ý (IT4613)}. Trường CNTT\&TT, ĐHBK Hà Nội.
+\bibitem{kang2018sasrec} W.-C. Kang and J. McAuley. Self-Attentive Sequential Recommendation. \textit{IEEE ICDM}, 2018.
+\bibitem{rendle2009bpr} S. Rendle et al. BPR: Bayesian Personalized Ranking from Implicit Feedback. \textit{UAI}, 2009.
+\bibitem{he2020lightgcn} X. He et al. LightGCN: Simplifying and Powering Graph Convolution Network. \textit{ACM SIGIR}, 2020.
+\bibitem{li2020tisasrec} J. Li, Y. Wang, and J. McAuley. Time Interval Aware Self-Attention. \textit{ACM WSDM}, 2020.
+\bibitem{lian2020geosan} D. Lian et al. Geography-Aware Sequential Location Recommendation. \textit{ACM KDD}, 2020.
+\bibitem{luo2021stan} Y. Luo, Q. Liu, and Z. Liu. STAN: Spatio-Temporal Attention Network. \textit{WWW}, 2021.
+\bibitem{yang2022getnext} S. Yang, J. Liu, and K. Zhao. GETNext: Trajectory Flow Map Enhanced Transformer. \textit{ACM SIGIR}, 2022.
+\bibitem{liu2022coserec} Z. Liu et al. Contrastive Learning for Sequential Recommendation (\texttt{CL4SRec} \& \texttt{CoSeRec}). \textit{IEEE ICDE}, 2022.
+\bibitem{cai2023lightgcl} X. Cai et al. LightGCL: Simple Yet Effective Graph Contrastive Learning. \textit{ICLR}, 2023.
+\bibitem{petrov2023gsasrec} A. Petrov and C. Macdonald. gSASRec: Reducing Overconfidence in Sequential Recommendation. \textit{ACM RecSys}, 2023.
+\bibitem{feng2024rotan} S. Feng et al. ROTAN: A Rotation-based Temporal Attention Network. \textit{ACM KDD}, 2024.
+\bibitem{xu2024lotnext} X. Xu et al. Taming the Long Tail in Human Mobility Prediction (\texttt{LoTNext}). \textit{NeurIPS}, 2024.
+\bibitem{massivesteps2025} CRUISEResearchGroup. Massive-STEPS: Massive Semantic Trajectories for Understanding POI Check-ins. \textit{arXiv:2505.11239}, 2025.
+\end{thebibliography}
+
+\appendix
+\section{Lệnh tái lập kết quả và quản lý nhánh Git}
+\begin{verbatim}
+git checkout archive/v1-baseline      # Doi chieu phien ban v1 ban dau
+git checkout feat/recsys-v2-upgrades  # Lam viec tren phien ban v2
+.venv\Scripts\python.exe -m src.train --model all
+.venv\Scripts\python.exe -m src.evaluation.run_experiments
+.venv\Scripts\python.exe -m src.evaluation.statistical_audit
+.venv\Scripts\python.exe -m pytest tests/ -v
+\end{verbatim}
+
+\end{document}

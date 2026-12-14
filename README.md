@@ -142,6 +142,11 @@ npm install
 
 ## 7. Detailed Documentation
 
+- **Final Submission Drafts (Report & Slides, EN/VI in MD & LaTeX):** `docs/final_drafts/`
+  - [Final Report VI (Markdown)](docs/final_drafts/final_report_vi.md) | [Final Report VI (LaTeX)](docs/final_drafts/final_report_vi.tex)
+  - [Final Report EN (Markdown)](docs/final_drafts/final_report_en.md) | [Final Report EN (LaTeX)](docs/final_drafts/final_report_en.tex)
+  - [Final Presentation VI (Markdown)](docs/final_drafts/final_presentation_vi.md) | [Final Presentation VI (LaTeX 4:3)](docs/final_drafts/final_presentation_vi.tex)
+  - [Final Presentation EN (Markdown)](docs/final_drafts/final_presentation_en.md) | [Final Presentation EN (LaTeX 4:3)](docs/final_drafts/final_presentation_en.tex)
 - **v1 -> v2 Improvement & Comparison Report (Vietnamese):** [docs/IMPROVEMENT_REPORT_V1_TO_V2.md](docs/IMPROVEMENT_REPORT_V1_TO_V2.md)
 - **English Technical Documentation:** [docs/PROJECT_DOCUMENTATION_EN.md](docs/PROJECT_DOCUMENTATION_EN.md)
 - **Vietnamese Technical Documentation:** [docs/PROJECT_DOCUMENTATION_VI.md](docs/PROJECT_DOCUMENTATION_VI.md)

@@ -1,0 +1,647 @@
+\documentclass[aspectratio=43,9pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\graphicspath{{../../artifacts/}{../../artifacts/eda/}{../../artifacts/experiments/}{./}}
+
+\usetheme{Madrid}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{%
+  \hfill\usebeamerfont{footline}\usebeamercolor[fg]{footline}%
+  \insertframenumber/\inserttotalframenumber\hspace*{4mm}\vspace*{2mm}%
+}
+
+\setbeamersize{text margin left=0.6cm, text margin right=0.6cm}
+\setlength{\leftmargini}{1.2em}
+\renewcommand{\arraystretch}{1.12}
+
+\definecolor{NavyPrimary}{HTML}{1E3A5F}
+\definecolor{TealAccent}{HTML}{0F766E}
+\definecolor{SoftBg}{HTML}{F8FAFC}
+
+\setbeamercolor{structure}{fg=NavyPrimary}
+\setbeamercolor{palette primary}{bg=NavyPrimary,fg=white}
+\setbeamercolor{palette secondary}{bg=TealAccent,fg=white}
+\setbeamercolor{palette tertiary}{bg=NavyPrimary,fg=white}
+\setbeamercolor{frametitle}{bg=NavyPrimary,fg=white}
+\setbeamercolor{block title}{bg=NavyPrimary,fg=white}
+\setbeamercolor{block body}{bg=SoftBg,fg=black}
+\setbeamercolor{block title alerted}{bg=TealAccent,fg=white}
+\setbeamercolor{block body alerted}{bg=SoftBg,fg=black}
+
+\title[Next-POI NYC v2]{Context-Aware Next-POI Tourist Recommendation\\in New York City (v2)}
+\subtitle{Transition Flow Graphs, Graph Contrastive Learning, Spatio-Temporal Transformers \& LambdaRank}
+\author{[IT4613 Team -- Class Code: ...]}
+\institute{School of Information and Communication Technology -- HUST\\Instructor: [Insert Instructor Name]}
+\date{December 2026}
+
+\begin{document}
+
+% Slide 1
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+% Slide 2
+\begin{frame}{Work Distribution \& Overview of v1 $\rightarrow$ v2 Upgrades}
+  \begin{block}{Team Work Distribution}
+    \scriptsize
+    \centering
+    \begin{tabular}{llp{5.5cm}cc}
+      \toprule
+      No. & Member (ID) & Primary Responsibilities & Share & Rating \\
+      \midrule
+      1 & [Member 1 -- ID] & EDA, Preprocessing, Anti-Leakage, Integrity Tests & [...\%] & [...] \\
+      2 & [Member 2 -- ID] & Baselines, \texttt{TransitionGraph}, \texttt{LightGCL} & [...\%] & [...] \\
+      3 & [Member 3 -- ID] & \texttt{STSASRec+}, \texttt{CoSeRec}, Ablations \& \texttt{LTR} v2 & [...\%] & [...] \\
+      4 & [Member 4 -- ID] & Statistical/IPS/Fairness Audits, FastAPI \& React UI & [...\%] & [...] \\
+      \bottomrule
+    \end{tabular}
+  \end{block}
+  \vspace{0.3em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{v1 Baseline (\texttt{archive/v1-baseline})}
+        \footnotesize 8 models; \texttt{ltr\_lgbm} v1 scored \texttt{NDCG@10 = 0.1641}, capped by 46.34\% Stage-1 recall and Manhattan pop truncation.
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{v2 System (\texttt{feat/recsys-v2-upgrades})}
+        \footnotesize 12 models; \textbf{\texttt{ltr\_lgbm} v2 reaches \texttt{NDCG@10 = 0.2500} (+52.4\%)}, Stage-1 recall \textbf{60.81\%}, CPU $< 150\text{ ms}$.
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 3
+\begin{frame}{Problem Formulation \& Research Questions (RQ1--RQ5)}
+  \begin{block}{Formal Problem Setup}
+    \footnotesize Rank all 39,113 NYC POIs for next venue $p_{t+1}$ given prefix trajectory $S = ((p_1,\tau_1),\dots,(p_t,\tau_t))$, radius $R_{\max}$, preferred categories $\mathcal{C}_{\text{pref}}$, hour $h_{\text{next}}$, and diversity $\lambda_{\text{MMR}}$.
+  \end{block}
+  \vspace{0.3em}
+  \begin{block}{Five Research Questions}
+    \footnotesize
+    \begin{itemize}
+      \setlength\itemsep{0.25em}
+      \item \textbf{RQ1:} Do \texttt{v2} models yield statistically significant gains under full-ranking and multi-seed runs?
+      \item \textbf{RQ2:} How much do context signals and Stage-1 retrievers contribute to ranking accuracy?
+      \item \textbf{RQ3:} How do \texttt{v2} upgrades fix Hybrid \texttt{R@1} drop, \texttt{CL4SRec} short-trail loss, Manhattan starvation, and \texttt{gBCE} skew?
+      \item \textbf{RQ4:} How do models perform across slices, Head/Mid/Tail, IPS/SNIPS, Fairness JSD, and 4,608 cold-items?
+      \item \textbf{RQ5:} Can 12 models serve $< 150\text{ ms}$ on CPU with TreeSHAP, Switching Hybrid, Relaxation, and Critiquing?
+    \end{itemize}
+  \end{block}
+\end{frame}
+
+% Slide 4
+\begin{frame}{Massive-STEPS NYC Dataset \& EDA Insights}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.46\textwidth}
+      \begin{block}{Official Splits (\texttt{tabular})}
+        \scriptsize
+        \begin{itemize}
+          \setlength\itemsep{0.18em}
+          \item \textbf{Train:} 190,740 check-ins, 64,428 trails, 6,917 users, 39,113 POIs, 569 categories.
+          \item \textbf{Validation:} 9,204 trails (9.18\% OOV).
+          \item \textbf{Test:} 18,409 trails (8.89\% OOV = 4,608 unseen POIs).
+        \end{itemize}
+      \end{block}
+      \begin{alertblock}{Four Structural Findings}
+        \scriptsize
+        \begin{itemize}
+          \setlength\itemsep{0.18em}
+          \item Interaction density is only \textbf{0.048\%}.
+          \item \textbf{58.6\%} of test trails have length 2.
+          \item \textbf{75.5\%} of queries anchor in Manhattan.
+          \item \textbf{7.2\%} miss lat/lon/name simultaneously.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.35\textheight,keepaspectratio]{trajectory_length_dist.png}\\[0.3em]
+      \includegraphics[width=\linewidth,height=0.35\textheight,keepaspectratio]{top_categories.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 5
+\begin{frame}{Anti-Leakage Pipeline \& Two-Stage v2 Architecture}
+  \begin{block}{Anti-Leakage Guarantees}
+    \scriptsize Chronological splits fixed; train-only vocabularies ($0=\text{PAD}, 1=\text{OOV}$) and Haversine \texttt{BallTree}; deterministic city-level fallback imputation; 6 automated tests in \texttt{tests/test\_data\_integrity.py}.
+  \end{block}
+  \vspace{0.25em}
+  \centering
+  \resizebox{0.98\linewidth}{!}{%
+  \begin{tikzpicture}[
+    node distance=0.38cm and 0.5cm,
+    box/.style={draw=NavyPrimary, fill=SoftBg, rounded corners, minimum height=0.85cm, align=center, font=\scriptsize, inner sep=4pt},
+    sbox/.style={draw=TealAccent, fill=white, rounded corners, minimum height=0.85cm, align=center, font=\scriptsize, inner sep=4pt},
+    arr/.style={-{Stealth[length=2mm]}, thick, draw=NavyPrimary}
+  ]
+    \node[box] (q) {Query\\$(S, u, h, R_{\max})$};
+    \node[box, right=of q] (s1) {\textbf{Multi-Source Stage-1 (5 Channels)}\\Nearest-150 Haversine + Pop 5 km + TransGraph\\+ Neural/Graph Union + User PIF\\(\textbf{Val Recall: 46.34\% $\rightarrow$ 60.81\%})};
+    \node[sbox, right=of s1] (s2) {\textbf{Stage-2 LTR v2}\\LightGBM LambdaRank\\(30 Features)\\+ \textbf{TreeSHAP}};
+    \node[sbox, right=of s2] (pp) {\textbf{Post-Processing}\\Switching Hybrid\\Relaxation / Critiquing\\MMR ($< 150\text{ ms}$)};
+    \draw[arr] (q) -- (s1);
+    \draw[arr] (s1) -- (s2);
+    \draw[arr] (s2) -- (pp);
+  \end{tikzpicture}}
+  \vspace{0.3em}
+  \begin{alertblock}{Fixing the v1 Stage-1 Manhattan Starvation}
+    \scriptsize Retaining \textbf{Nearest-150 by true Haversine distance} instead of truncating 15 km purely by \texttt{global\_pop} lifted validation candidate recall from 46.34\% to \textbf{60.81\%}.
+  \end{alertblock}
+\end{frame}
+
+% Slide 6
+\begin{frame}{New Retriever (1): TransitionGraph + PIF + Time-Slot}
+  \begin{block}{Core Idea (Lecture Ch.\ 6.2.3 \& GETNext + STAN)}
+    \footnotesize Combine popularity-penalized directed trajectory flows with Personalized Item Frequency (\texttt{PIF}) and time-slot priors on CPU.
+  \end{block}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.54\textwidth}
+      \begin{block}{Fast Sparse Design}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.25em}
+          \item Edge weights: $w_{uv} = \frac{\text{count}(u \to v)}{\text{out}(u)^{0.5}\cdot \text{in}(v)^{0.35}}$ (Top-200 CSR).
+          \item 6 four-hour category transition matrices $P(c_{t+1} \mid c_t, \text{bin})$.
+          \item User \texttt{PIF} counts, \texttt{user\_centroids}, and \texttt{poi\_time\_pop}.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.43\textwidth}
+      \begin{alertblock}{Standalone Test Metrics}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item \textbf{NDCG@10:} \textbf{0.2021}
+          \item \textbf{Recall@10:} \textbf{0.3068}
+          \item \textbf{Recall@1:} \textbf{0.1141}
+          \item \textbf{Coverage@10:} 0.5540
+          \item Excels on length-2 short trails (58.6\% of test).
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 7
+\begin{frame}{New Retriever (2): LightGCL -- SVD Graph Contrastive CF}
+  \begin{block}{Core Idea (Lecture Ch.\ 3.2.5 \& 10.5.2)}
+    \footnotesize Contrast 2-layer LightGCN propagation with a rank-16 truncated SVD global view to address 0.048\% interaction sparsity.
+  \end{block}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.53\textwidth}
+      \begin{block}{Loss Balance Calibration}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item Initial \texttt{cl\_weight=0.2} + 1 neg allowed InfoNCE to overwhelm BPR (\texttt{val\_NDCG@10 = 0.0199 -> 0.0176}).
+          \item Using \textbf{16 BPR negatives} + \texttt{cl\_weight=0.02} converged smoothly over 35 epochs to \textbf{0.0593} (222.67 MB VRAM).
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{alertblock}{Test Results vs.\ \texttt{cf\_bpr}}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item \textbf{NDCG@10:} \textbf{0.0590} (+29.1\% vs.\ 0.0457, $p_{\text{Holm}}=2.5\times 10^{-20}$).
+          \item \textbf{Recall@10:} 0.1251 (+45.6\%).
+          \item \textbf{Tail Recall@10:} \textbf{0.1129} (\textbf{11.7x} \texttt{cf\_bpr} 0.0097).
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 8
+\begin{frame}{Sequential Upgrade: STSASRecPlus}
+  \begin{block}{Core Idea (TiSASRec + STAN + LSTUR + ROTAN + GeoSAN + LoTNext)}
+    \footnotesize Pairwise spatial-temporal attention biases (16 log buckets), gated user fusion, target-time 2D rotation, and residual inductive Content Gate.
+  \end{block}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.53\textwidth}
+      \begin{block}{Empirical Loss Calibration}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item Summed 64-negative \texttt{gBCE} suffered a 255:1 negative gradient skew (\texttt{val\_NDCG@10 = 0.0806}).
+          \item Switched to \textbf{Logit-Adjusted Sampled Softmax ($\tau_{la}=0.10$)} + \textbf{15\% GPU Geo-Hard Negatives}: reached \textbf{0.1184} (260.42 MB VRAM).
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{alertblock}{Test Results vs.\ \texttt{SASRec} v1}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item \textbf{NDCG@10:} \textbf{0.1205} (+33.7\% vs.\ 0.0901, $p_{\text{Holm}}=3.3\times 10^{-75}$).
+          \item \textbf{Recall@1:} \textbf{0.0671} (+159\% vs.\ 0.0259).
+          \item \textbf{Top1\% Pop Share:} cut from 50.66\% $\rightarrow$ \textbf{33.74\%}.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 9
+\begin{frame}{Contrastive Upgrade: CoSeRec (Length-Adaptive ItemCF-IUF)}
+  \begin{block}{Core Idea (Lectures Ch.\ 10.4 \& 10.1.3 -- ICDE 2022)}
+    \footnotesize Fix \texttt{CL4SRec} degradation on 58.6\% length-2 trails using informative, length-adaptive views grounded in ItemCF-IUF and geography.
+  \end{block}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.54\textwidth}
+      \begin{block}{Length-Adaptive View Policy}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item Precompute top-8 correlated venues using \textbf{ItemCF-IUF} ($1/\log(1+|I_u|)$) + distance + category.
+          \item Short trails ($\text{len} \le 3$): only \textit{Insert}, \textit{Substitute}, and \textit{SimCSE dropout}; long trails ($\ge 4$): all 5 ops.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.43\textwidth}
+      \begin{alertblock}{Test Results vs.\ \texttt{CL4SRec} v1}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item \textbf{NDCG@10:} \textbf{0.1080} (+21.3\% vs.\ 0.0890, $p_{\text{Holm}}=4.7\times 10^{-32}$).
+          \item \textbf{Recall@1:} \textbf{0.0595} (+135\% vs.\ 0.0253).
+          \item Peak VRAM: 508.98 MB on RTX 3060.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 10
+\begin{frame}{Stage-2 Reranker: 30-Feature LightGBM LambdaRank v2}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.49\textwidth}
+      \begin{block}{Feature Expansion (18 $\rightarrow$ 30)}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item Scores and reciprocal ranks from \texttt{STSASRec+}, \texttt{CoSeRec}, \texttt{LightGCL}, \texttt{SASRec}, \texttt{CL4SRec}, \texttt{CF-BPR}, \texttt{Content}, and \texttt{Popularity}.
+          \item \texttt{TransitionGraph} signals: \texttt{PIF}, POI/Cat-Hour transitions, time-slot popularity, and user centroid distance.
+          \item Converged at iteration \textbf{47} on \texttt{validation}.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Top Feature Gain Drivers (Validation)}
+        \scriptsize
+        \begin{tabular}{lr}
+          \toprule
+          Feature & Gain Share \\
+          \midrule
+          \texttt{user\_poi\_pif\_log} (PIF) & \textbf{51.54\%} \\
+          \texttt{lightgcl\_rank\_inv} & 11.01\% \\
+          \texttt{dist\_km} & 5.21\% \\
+          \texttt{st\_plus\_rank\_inv} & 5.20\% \\
+          \texttt{coserec\_rank\_inv} & 3.60\% \\
+          \texttt{user\_cat\_ratio} & 3.00\% \\
+          \texttt{pop\_score} / \texttt{poi\_time\_slot\_pop} & 2.65\% / 2.20\% \\
+          \bottomrule
+        \end{tabular}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 11
+\begin{frame}{Main Test Benchmark: All 12 Models (Full Ranking over 39,113 POIs)}
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lccccccc}
+    \toprule
+    Model & R@1 $\uparrow$ & R@5 $\uparrow$ & R@10 $\uparrow$ & NDCG@10 $\uparrow$ & MRR@10 $\uparrow$ & Cov@10 $\uparrow$ & In-Voc R@10 $\uparrow$ \\
+    \midrule
+    \texttt{popularity} (v1) & 0.0138 & 0.0425 & 0.0648 & 0.0355 & 0.0266 & 0.0184 & 0.0711 \\
+    \texttt{cf\_bpr} (v1) & 0.0169 & 0.0545 & 0.0859 & 0.0457 & 0.0335 & 0.2135 & 0.0943 \\
+    \texttt{content\_based} (v1) & 0.0022 & 0.0183 & 0.0294 & 0.0142 & 0.0095 & \textbf{0.8190} & 0.0323 \\
+    \texttt{lightgcl} (v2) & 0.0144 & 0.0681 & 0.1251 & 0.0590 & 0.0393 & 0.3940 & 0.1373 \\
+    \texttt{sequential} (SASRec v1) & 0.0259 & 0.1225 & 0.1626 & 0.0901 & 0.0674 & 0.3616 & 0.1785 \\
+    \texttt{sequential\_cl} (CL4SRec v1) & 0.0253 & 0.1225 & 0.1600 & 0.0890 & 0.0666 & 0.3537 & 0.1756 \\
+    \texttt{coserec} (v2) & 0.0595 & 0.1313 & 0.1649 & 0.1080 & 0.0903 & 0.4193 & 0.1809 \\
+    \texttt{st\_sasrec\_plus} (v2) & 0.0671 & 0.1461 & 0.1821 & 0.1205 & 0.1012 & 0.4132 & 0.1998 \\
+    \texttt{hybrid} / \texttt{rrf} (v1) & 0.0121 / 0.0148 & 0.1467 / 0.1334 & 0.1989 / 0.1740 & 0.1006 / 0.0913 & 0.0697 / 0.0652 & 0.4297 / 0.3729 & 0.2183 / 0.1910 \\
+    \texttt{transition\_graph} (v2) & \underline{0.1141} & \underline{0.2460} & \underline{0.3068} & \underline{0.2021} & \underline{0.1696} & 0.5540 & \underline{0.3367} \\
+    \texttt{ltr\_lgbm} v1 (snapshot) & 0.0881 & 0.2022 & 0.2539 & 0.1641 & 0.1361 & 0.4520 & 0.2787 \\
+    \textbf{\texttt{ltr\_lgbm} v2 (Best)} & \textbf{0.1578} & \textbf{0.2951} & \textbf{0.3555} & \textbf{0.2500} & \textbf{0.2170} & \underline{0.6023} & \textbf{0.3902} \\
+    \bottomrule
+  \end{tabular}}
+  \vspace{0.3em}
+  \includegraphics[width=0.72\linewidth,height=0.33\textheight,keepaspectratio]{benchmark_comparison.png}
+\end{frame}
+
+% Slide 12
+\begin{frame}{Direct v1 $\rightarrow$ v2 Gains, Significance \& 3-Seed Stability}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.52\textwidth}
+      \begin{block}{5,000-Resample Paired Bootstrap (\texttt{NDCG@10})}
+        \scriptsize
+        \resizebox{\linewidth}{!}{%
+        \begin{tabular}{lcc}
+          \toprule
+          Comparison & Mean Diff [95\% CI] & $p_{\text{Holm}}$ \\
+          \midrule
+          \texttt{ltr\_lgbm} v2 vs.\ v1 & \textbf{+0.0859} [0.082, 0.090] & $< 10^{-100}$ \\
+          \texttt{ltr\_lgbm} v2 vs.\ \texttt{st\_plus} & +0.1295 [0.125, 0.134] & $< 10^{-100}$ \\
+          \texttt{st\_plus} vs.\ \texttt{SASRec} v1 & +0.0303 [0.027, 0.033] & $3.3\times 10^{-75}$ \\
+          \texttt{coserec} vs.\ \texttt{CL4SRec} v1 & +0.0190 [0.016, 0.022] & $4.7\times 10^{-32}$ \\
+          \texttt{lightgcl} vs.\ \texttt{cf\_bpr} & +0.0134 [0.011, 0.016] & $2.5\times 10^{-20}$ \\
+          \bottomrule
+        \end{tabular}%
+        }
+      \end{block}
+      \begin{alertblock}{3-Seed Stability (42, 43, 44)}
+        \scriptsize \texttt{ltr\_lgbm} v2: \textbf{NDCG@10 = $0.2510 \pm 0.0059$}, \textbf{R@10 = $0.3561 \pm 0.0048$} (vs.\ v1 $0.1638 \pm 0.0013$).
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.58\textheight,keepaspectratio]{v1_vs_v2_comparison.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 13
+\begin{frame}{Ablations \& Honest Negative Findings (RQ2, RQ3)}
+  \centering
+  \includegraphics[width=0.92\linewidth,height=0.45\textheight,keepaspectratio]{ablation_chart.png}
+  \vspace{0.25em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Key Ablation Takeaways}
+        \scriptsize Removing \texttt{sequential} drops Hybrid to 0.0728, whereas removing noisy \texttt{content} yields 0.1043. Inside \texttt{SASRec}, full context boosts \texttt{R@1} +35.6\% (0.0259 vs.\ 0.0191).
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Negative Findings Driving Upgrades}
+        \scriptsize Initial summed 64-neg \texttt{gBCE} stalled (\texttt{val\_NDCG@10 = 0.0806}) and \texttt{CL4SRec} v1 trailed \texttt{SASRec} v1 (0.0890 vs.\ 0.0901), prompting \texttt{LA-Softmax} and \texttt{CoSeRec}.
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 14
+\begin{frame}{Slice Performance: Resolving Manhattan Candidate Starvation}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.45\textwidth}
+      \begin{block}{\texttt{ltr\_lgbm} v1 $\rightarrow$ v2 (\texttt{NDCG@10})}
+        \scriptsize
+        \resizebox{\linewidth}{!}{%
+        \begin{tabular}{lccc}
+          \toprule
+          Slice ($N$) & v1 & v2 & Gain \\
+          \midrule
+          \textbf{Manhattan} (13,891) & 0.1448 & \textbf{0.2259} & \textbf{+56.0\%} \\
+          Outer Bor.\ (4,518) & 0.2233 & \textbf{0.3240} & +45.1\% \\
+          Short len=2 (10,798) & 0.1579 & \textbf{0.2381} & +50.8\% \\
+          Med len 3--4 (5,595) & 0.1619 & \textbf{0.2518} & +55.5\% \\
+          Long len $\ge 5$ (2,016) & 0.2031 & \textbf{0.3087} & +52.0\% \\
+          \bottomrule
+        \end{tabular}%
+        }
+      \end{block}
+      \begin{alertblock}{Takeaway}
+        \scriptsize Retaining Haversine Nearest-150 at Stage-1 restored nearby Manhattan candidates (\texttt{R@1}: 0.0772 $\rightarrow$ 0.1417).
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.58\textheight,keepaspectratio]{slice_performance.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 15
+\begin{frame}{Head / Mid / Tail Breakdown \& Counterfactual IPS / SNIPS}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \begin{block}{Head / Mid / Tail (\texttt{NDCG@10} / \texttt{R@10})}
+        \scriptsize
+        \begin{itemize}
+          \setlength\itemsep{0.2em}
+          \item \textbf{Head} (12,351): \texttt{ltr\_lgbm} v2 reaches \textbf{0.3189 / 0.4430}.
+          \item \textbf{Mid} (2,872): \textbf{0.1911 / 0.2939} (7.3x \texttt{SASRec} v1).
+          \item \textbf{Tail} (1,550): \textbf{0.0735 / 0.1477}; \texttt{lightgcl} reaches \textbf{Tail R@10 = 0.1129} (11.7x \texttt{cf\_bpr}).
+        \end{itemize}
+      \end{block}
+      \begin{alertblock}{Propensity-Debiased \texttt{SNIPS\_NDCG@10}}
+        \scriptsize \texttt{ltr\_lgbm} v2 leads at \textbf{0.2078} (\texttt{SNIPS\_R@10 = 0.3078}); \texttt{transition\_graph} 0.1616; \texttt{st\_sasrec\_plus} 0.0805 (vs.\ \texttt{SASRec} v1 0.0565).
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.58\textheight,keepaspectratio]{head_mid_tail_chart.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 16
+\begin{frame}{Beyond-Accuracy, Fairness Audit \& Cold-Item (4,608 POIs)}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.50\textwidth}
+      \begin{block}{Beyond-Accuracy \& Fairness}
+        \scriptsize
+        \begin{itemize}
+          \setlength\itemsep{0.18em}
+          \item \texttt{Top1Pct\_Pop\_Share}: \texttt{SASRec} 50.66\% $\rightarrow$ \texttt{st\_plus} \textbf{33.74\%}; \texttt{ltr\_lgbm} v1 38.78\% $\rightarrow$ v2 \textbf{31.03\%}.
+          \item \texttt{LongTail\_Ratio}: lifted from 12.83\% to \textbf{20.87\%}; \texttt{Cov@10 = 0.6023}.
+          \item Manhattan exposure gap \textbf{0.0114} (76.59\% vs.\ GT 75.46\%); 490/569 categories (\texttt{Cat\_JSD = 0.0114}; \texttt{st\_plus} 0.0098).
+        \end{itemize}
+      \end{block}
+      \begin{alertblock}{Inductive Cold-Item (4,608 Unseen POIs)}
+        \scriptsize \texttt{spatial\_only} scores \texttt{NDCG@10 = 0.1220}; \texttt{st\_plus\_inductive\_spatial} hits \textbf{0.1188} (beating v1 \texttt{inductive\_content\_spatial} 0.0969) at \texttt{Cov@10 = 0.9201}.
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.58\textheight,keepaspectratio]{accuracy_vs_novelty.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 17
+\begin{frame}{CPU Serving Architecture ($< 150\text{ ms}$) \& Interactive Features}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{FastAPI CPU Inference Engine}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item GPU training on RTX 3060 (max 509 MB VRAM); \textbf{100\% CPU serving}.
+          \item Startup embedding caching + vectorized MMR keep all 12 models $< 150\text{ ms}$.
+          \item \textbf{Switching Hybrid (\texttt{routing\_mode}):} \texttt{ltr\_v2\_full}, \texttt{switching\_cold\_trail}, or \texttt{switching\_cold\_gps}.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Explainability \& Critiquing UI}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item \textbf{TreeSHAP (\texttt{pred\_contrib=True}):} exact top-3 attribution bars in $< 1\text{ ms}$.
+          \item \textbf{Constraint Relaxation:} widens radius/category if empty with explicit \texttt{Repair Proposal}.
+          \item \textbf{Dynamic Critiquing:} \texttt{Closer}, \texttt{More Novel}, \texttt{Diff Category}, \texttt{Similar Vibe}, \texttt{Dismiss}.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 18
+\begin{frame}{Interactive Live Demo Workflow}
+  \begin{block}{Three Scenarios in React + Leaflet + FastAPI}
+    \footnotesize
+    \begin{enumerate}
+      \setlength\itemsep{0.45em}
+      \item \textbf{Returning Tourist Mode:} Replay Manhattan trails with ground-truth markers, compare \texttt{ltr\_lgbm} v2 vs.\ \texttt{popularity}/\texttt{SASRec}, and inspect \textbf{TreeSHAP} factors inside \texttt{Scores}.
+      \item \textbf{Cold-Start \& Dynamic Critiquing:} Switch to Cold-Start Tourist, pick initial venues by map click or address search (\texttt{Locate}), and trigger \texttt{More Novel} / \texttt{Diff Category} critiques.
+      \item \textbf{Constraint Relaxation:} Apply a 0.5 km radius with a rare category to observe automated radius/category relaxation and the \texttt{Repair Proposal} alert.
+    \end{enumerate}
+  \end{block}
+\end{frame}
+
+% Slide 19
+\begin{frame}{Technical Challenges, Root Causes \& Solutions}
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{p{3.2cm}p{4.3cm}p{5.5cm}}
+    \toprule
+    Challenge & Root Cause & Verified Solution \\
+    \midrule
+    Manhattan Stage-1 starvation (46.34\%) & 15 km radius truncated top-400 purely by \texttt{global\_pop} & 5-source union retaining Nearest-150 by Haversine (\textbf{60.81\%}) \\
+    Slow \texttt{gBCE} convergence (0.0806) & Summed 64 softplus negative terms caused 255:1 skew & Switched to LA-Softmax ($\tau_{la}=0.10$) + 15\% Geo-Hard (\textbf{0.1205}) \\
+    \texttt{CL4SRec} short-trail drop & Random Crop/Mask broke length-2 trails (58.6\% test) & Upgraded to \texttt{CoSeRec} (ItemCF-IUF Insert/Substitute + SimCSE) \\
+    Cold-start API latency (155.35 ms) & Per-request embedding copies \& scalar MMR loop & Startup matrix caching + vectorized MMR (\textbf{15/15 tests $<150\text{ ms}$}) \\
+    \bottomrule
+  \end{tabular}}
+\end{frame}
+
+% Slide 20
+\begin{frame}{Attribution, Limitations \& Future Work}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Attribution}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.2em}
+          \item \textbf{Reused:} Public \texttt{Massive-STEPS-New-York} dataset; \texttt{PyTorch}, \texttt{implicit}, \texttt{LightGBM}, \texttt{FastAPI}, \texttt{React}, \texttt{Leaflet}.
+          \item \textbf{Self-Built:} Anti-leakage pipeline, 12 unified models, statistical/IPS/fairness suite, CPU serving API, map UI, and 15 automated tests.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Limitations \& Future Work}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.2em}
+          \item \textbf{Limitations:} Offline zero-history \texttt{cold\_user} ($n=11$) lacks overlap; no session hypergraphs or review text yet.
+          \item \textbf{Future Work:} Integrate Spatio-Temporal Hypergraphs (\texttt{STHGCN}), POI review embeddings, and active onboarding elicitation.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 21
+\begin{frame}{Conclusion}
+  \begin{block}{Summary of Contributions (v1 $\rightarrow$ v2)}
+    \footnotesize
+    \begin{itemize}
+      \setlength\itemsep{0.45em}
+      \item Built a \textbf{12-model} context-aware Next-POI system grounded in HUST IT4613 theory and 2020--2025 literature on \texttt{Massive-STEPS-New-York}.
+      \item Lifted \texttt{ltr\_lgbm} from \texttt{NDCG@10 = 0.1641} (v1) to \textbf{0.2500 (v2, +52.4\%)}, \texttt{Recall@10 = 0.3555}, \texttt{Coverage@10 = 0.6023}, and Manhattan \textbf{+56.0\%} ($p_{\text{Holm}} < 10^{-100}$).
+      \item Deployed 100\% on CPU ($< 150\text{ ms}$) with \textbf{TreeSHAP}, \textbf{Switching Hybrid}, \textbf{Constraint Relaxation}, and \textbf{Dynamic Critiquing} (\textbf{15/15 tests passing}).
+    \end{itemize}
+  \end{block}
+  \vspace{0.3em}
+  \centering
+  \textbf{Thank you for listening! Questions \& Live Demo}
+\end{frame}
+
+% Backup 1
+\begin{frame}{Backup 1 (Q\&A): Beyond-Accuracy \& Counterfactual SNIPS Metrics}
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lcccccc}
+    \toprule
+    Model & Cov@10 & Novelty@10 & ILD@10 & Top1\%Pop & LongTail & SNIPS\_NDCG@10 \\
+    \midrule
+    \texttt{popularity} & 0.0184 & 9.72 & 0.9285 & 90.81\% & 0.00\% & 0.0093 \\
+    \texttt{cf\_bpr} & 0.2135 & 13.19 & 0.9316 & 21.32\% & 11.94\% & 0.0245 \\
+    \texttt{lightgcl} & 0.3940 & 12.47 & \textbf{0.9510} & 46.95\% & \textbf{25.20\%} & 0.0475 \\
+    \texttt{sequential} (v1) & 0.3616 & 11.82 & 0.9285 & 50.66\% & 7.98\% & 0.0565 \\
+    \texttt{st\_sasrec\_plus} (v2) & 0.4132 & 12.70 & 0.9368 & 33.74\% & 14.29\% & 0.0805 \\
+    \texttt{coserec} (v2) & 0.4193 & 12.79 & 0.9365 & 32.53\% & 14.97\% & 0.0691 \\
+    \texttt{transition\_graph} (v2) & 0.5540 & 13.01 & 0.7984 & 31.07\% & 19.53\% & 0.1616 \\
+    \texttt{ltr\_lgbm} v1 & 0.4520 & 12.51 & 0.9343 & 38.78\% & 12.83\% & -- \\
+    \textbf{\texttt{ltr\_lgbm} v2} & \textbf{0.6023} & \textbf{13.03} & 0.9128 & \textbf{31.03\%} & 20.87\% & \textbf{0.2078} \\
+    \bottomrule
+  \end{tabular}}
+\end{frame}
+
+% Backup 2
+\begin{frame}{Backup 2 (Q\&A): Tail Recall \& Qualitative Case Studies}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Tail Recall@10 (1,550 queries)}
+        \scriptsize
+        \texttt{popularity}: 0.0000 \\
+        \texttt{cf\_bpr}: 0.0097 \\
+        \texttt{sequential} (v1): 0.0200 \\
+        \texttt{lightgcl} (v2): \textbf{0.1129} (11.7x) \\
+        \texttt{ltr\_lgbm} v2: \textbf{0.1477} (\texttt{NDCG@10=0.0735})
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Case Studies (\texttt{case\_studies.json})}
+        \scriptsize
+        \textbf{Success (\texttt{2013\_1024340}):} After \texttt{Natalie Bakery}, \texttt{ltr\_lgbm} ranks \texttt{JP Bridal Wedding Gowns} \#1 (vs.\ distant \texttt{Chinatown}).\\
+        \textbf{Error (\texttt{2013\_1014086}):} After a Midtown Wine Bar, \texttt{Industry Bar} is outranked by high-density Times Square landmarks.
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Backup 3
+\begin{frame}{Backup 3 (Q\&A): GPU Memory Profile \& Git Reproduction}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{RTX 3060 (6 GB VRAM) Peak Footprint}
+        \footnotesize
+        \begin{itemize}
+          \item \texttt{sequential} (v1): 130.59 MB
+          \item \texttt{sequential\_cl} (v1): 219.53 MB
+          \item \texttt{lightgcl} (v2): 222.67 MB
+          \item \texttt{st\_sasrec\_plus} (v2): 260.42 MB
+          \item \texttt{coserec} (v2): 508.98 MB ($< 9\%$ VRAM)
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Git Branches \& Commands}
+        \scriptsize
+        \texttt{git checkout archive/v1-baseline} \\
+        \texttt{git checkout feat/recsys-v2-upgrades} \\
+        \texttt{python -m src.train --model all} \\
+        \texttt{python -m src.evaluation.run\_experiments} \\
+        \texttt{python -m pytest tests/ -v} (15/15 PASSED)
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}

@@ -1,0 +1,647 @@
+\documentclass[aspectratio=43,9pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+\usepackage[vietnamese]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\graphicspath{{../../artifacts/}{../../artifacts/eda/}{../../artifacts/experiments/}{./}}
+
+\usetheme{Madrid}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{%
+  \hfill\usebeamerfont{footline}\usebeamercolor[fg]{footline}%
+  \insertframenumber/\inserttotalframenumber\hspace*{4mm}\vspace*{2mm}%
+}
+
+\setbeamersize{text margin left=0.6cm, text margin right=0.6cm}
+\setlength{\leftmargini}{1.2em}
+\renewcommand{\arraystretch}{1.12}
+
+\definecolor{NavyPrimary}{HTML}{1E3A5F}
+\definecolor{TealAccent}{HTML}{0F766E}
+\definecolor{SoftBg}{HTML}{F8FAFC}
+
+\setbeamercolor{structure}{fg=NavyPrimary}
+\setbeamercolor{palette primary}{bg=NavyPrimary,fg=white}
+\setbeamercolor{palette secondary}{bg=TealAccent,fg=white}
+\setbeamercolor{palette tertiary}{bg=NavyPrimary,fg=white}
+\setbeamercolor{frametitle}{bg=NavyPrimary,fg=white}
+\setbeamercolor{block title}{bg=NavyPrimary,fg=white}
+\setbeamercolor{block body}{bg=SoftBg,fg=black}
+\setbeamercolor{block title alerted}{bg=TealAccent,fg=white}
+\setbeamercolor{block body alerted}{bg=SoftBg,fg=black}
+
+\title[Next-POI NYC v2]{Hệ thống Gợi ý Địa điểm Du lịch\\Tiếp theo theo Ngữ cảnh tại New York (v2)}
+\subtitle{Đồ thị chuyển tiếp, Graph Contrastive Learning, Spatio-Temporal Transformers \& LambdaRank}
+\author{[Nhóm IT4613 -- Mã lớp: ...]}
+\institute{Trường Công nghệ Thông tin và Truyền thông -- Đại học Bách khoa Hà Nội\\GVHD: [Điền tên GVHD]}
+\date{Tháng 12 năm 2026}
+
+\begin{document}
+
+% Slide 1
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+% Slide 2
+\begin{frame}{Phân công công việc \& Tổng quan nâng cấp v1 $\rightarrow$ v2}
+  \begin{block}{Phân công thành viên trong nhóm}
+    \scriptsize
+    \centering
+    \begin{tabular}{llp{5.5cm}cc}
+      \toprule
+      STT & Thành viên (MSSV) & Nhiệm vụ chính & Tỷ lệ & Đánh giá \\
+      \midrule
+      1 & [Họ tên 1 -- MSSV] & EDA, Preprocessing, Chống rò rỉ, Integrity Tests & [...\%] & [...] \\
+      2 & [Họ tên 2 -- MSSV] & Baselines, \texttt{TransitionGraph}, \texttt{LightGCL} & [...\%] & [...] \\
+      3 & [Họ tên 3 -- MSSV] & \texttt{STSASRec+}, \texttt{CoSeRec}, Ablations \& \texttt{LTR} v2 & [...\%] & [...] \\
+      4 & [Họ tên 4 -- MSSV] & Audits thống kê/IPS/Fairness, FastAPI \& React UI & [...\%] & [...] \\
+      \bottomrule
+    \end{tabular}
+  \end{block}
+  \vspace{0.3em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Phiên bản v1 (\texttt{archive/v1-baseline})}
+        \footnotesize 8 mô hình nền tảng; \texttt{ltr\_lgbm} v1 đạt \texttt{NDCG@10 = 0.1641}, trần Stage-1 recall 46,34\%, nghẽn tại Manhattan.
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Phiên bản v2 (\texttt{feat/recsys-v2-upgrades})}
+        \footnotesize 12 mô hình; \textbf{\texttt{ltr\_lgbm} v2 đạt \texttt{NDCG@10 = 0.2500} (+52,4\%)}, Stage-1 recall \textbf{60,81\%}, CPU $< 150\text{ ms}$.
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 3
+\begin{frame}{Bài toán Next-POI và Năm câu hỏi nghiên cứu (RQ1--RQ5)}
+  \begin{block}{Ý tưởng bài toán}
+    \footnotesize Dự đoán POI kế tiếp $p_{t+1}$ từ chuỗi $S = ((p_1,\tau_1),\dots,(p_t,\tau_t))$ dưới ràng buộc bán kính $R_{\max}$, danh mục $\mathcal{C}_{\text{pref}}$, giờ dự kiến $h_{\text{next}}$ và đa dạng $\lambda_{\text{MMR}}$ trên \textbf{full-ranking 39.113 POI}.
+  \end{block}
+  \vspace{0.3em}
+  \begin{block}{5 Câu hỏi Nghiên cứu}
+    \footnotesize
+    \begin{itemize}
+      \setlength\itemsep{0.25em}
+      \item \textbf{RQ1:} Các mô hình \texttt{v2} có vượt trội có ý nghĩa thống kê trên full-ranking và ổn định đa seed?
+      \item \textbf{RQ2:} Đặc trưng ngữ cảnh và nguồn truy hồi nào quyết định hiệu năng?
+      \item \textbf{RQ3:} Xử lý ra sao lỗi tụt \texttt{R@1} của Hybrid, chuỗi ngắn ở \texttt{CL4SRec}, nghẽn Manhattan và \texttt{gBCE}?
+      \item \textbf{RQ4:} Hiệu năng trên từng lát cắt, Head/Mid/Tail, IPS/SNIPS, Fairness JSD và 4.608 cold-item?
+      \item \textbf{RQ5:} Hệ thống CPU $< 150\text{ ms}$ có hỗ trợ TreeSHAP, Switching Hybrid, Relaxation và Critiquing?
+    \end{itemize}
+  \end{block}
+\end{frame}
+
+% Slide 4
+\begin{frame}{Dữ liệu Massive-STEPS NYC \& Phát hiện từ EDA}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.46\textwidth}
+      \begin{block}{Thống kê Splits (\texttt{tabular})}
+        \scriptsize
+        \begin{itemize}
+          \setlength\itemsep{0.18em}
+          \item \textbf{Train:} 190.740 check-in, 64.428 trails, 6.917 users, 39.113 POIs, 569 danh mục.
+          \item \textbf{Validation:} 9.204 trails (9,18\% OOV).
+          \item \textbf{Test:} 18.409 trails (8,89\% OOV = 4.608 POI mới).
+        \end{itemize}
+      \end{block}
+      \begin{alertblock}{4 Phát hiện chi phối thiết kế}
+        \scriptsize
+        \begin{itemize}
+          \setlength\itemsep{0.18em}
+          \item Mật độ ma trận chỉ \textbf{0,048\%}.
+          \item \textbf{58,6\%} test trails chỉ có độ dài 2.
+          \item \textbf{75,5\%} truy vấn nằm tại Manhattan.
+          \item \textbf{7,2\%} khuyết đồng thời tọa độ và tên.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.35\textheight,keepaspectratio]{trajectory_length_dist.png}\\[0.3em]
+      \includegraphics[width=\linewidth,height=0.35\textheight,keepaspectratio]{top_categories.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 5
+\begin{frame}{Chống rò rỉ dữ liệu \& Kiến trúc Hai giai đoạn v2}
+  \begin{block}{Giao thức Chống rò rỉ (Anti-Leakage)}
+    \scriptsize Chia split cố định từ benchmark; từ điển ($0=\text{PAD}, 1=\text{OOV}$) và \texttt{BallTree} Haversine chỉ dựng trên \texttt{train}; điền khuyết tất định cấp thành phố; 6 kiểm thử toàn vẹn trong \texttt{tests/test\_data\_integrity.py}.
+  \end{block}
+  \vspace{0.25em}
+  \centering
+  \resizebox{0.98\linewidth}{!}{%
+  \begin{tikzpicture}[
+    node distance=0.38cm and 0.5cm,
+    box/.style={draw=NavyPrimary, fill=SoftBg, rounded corners, minimum height=0.85cm, align=center, font=\scriptsize, inner sep=4pt},
+    sbox/.style={draw=TealAccent, fill=white, rounded corners, minimum height=0.85cm, align=center, font=\scriptsize, inner sep=4pt},
+    arr/.style={-{Stealth[length=2mm]}, thick, draw=NavyPrimary}
+  ]
+    \node[box] (q) {Truy vấn\\$(S, u, h, R_{\max})$};
+    \node[box, right=of q] (s1) {\textbf{Stage-1 Đa nguồn (5 kênh)}\\Nearest-150 + Pop 5 km + TransGraph\\+ Neural/Graph + User PIF\\(\textbf{Val Recall: 46,34\% $\rightarrow$ 60,81\%})};
+    \node[sbox, right=of s1] (s2) {\textbf{Stage-2 LTR v2}\\LightGBM LambdaRank\\(30 đặc trưng)\\+ \textbf{TreeSHAP}};
+    \node[sbox, right=of s2] (pp) {\textbf{Post-Processing}\\Switching Hybrid\\Relaxation / Critiquing\\MMR ($< 150\text{ ms}$)};
+    \draw[arr] (q) -- (s1);
+    \draw[arr] (s1) -- (s2);
+    \draw[arr] (s2) -- (pp);
+  \end{tikzpicture}}
+  \vspace{0.3em}
+  \begin{alertblock}{Khắc phục nghẽn Manhattan ở Stage-1}
+    \scriptsize Thay vì cắt Top-400 trong 15 km thuần theo \texttt{global\_pop}, Stage-1 v2 giữ cứng \textbf{Nearest-150 thực tế theo Haversine} và hợp thêm \texttt{TransitionGraph} + \texttt{PIF} + các bộ truy hồi sâu.
+  \end{alertblock}
+\end{frame}
+
+% Slide 6
+\begin{frame}{Truy hồi mới (1): TransitionGraph + PIF + Time-Slot}
+  \begin{block}{Ý tưởng (Bài giảng Ch.\ 6.2.3 \& GETNext + STAN)}
+    \footnotesize Phạt độ phổ biến hai đầu trên đồ thị chuyển tiếp có hướng, kết hợp Tần suất ghé lại cá nhân (\texttt{PIF}) và độ phổ biến theo khung giờ.
+  \end{block}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.54\textwidth}
+      \begin{block}{Cơ chế toán học trên CPU}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.25em}
+          \item Trọng số chuyển tiếp: $w_{uv} = \frac{\text{count}(u \to v)}{\text{out}(u)^{0,5}\cdot \text{in}(v)^{0,35}}$ (Top-200 CSR).
+          \item Bảng chuyển tiếp danh mục theo 6 khung giờ 4 tiếng $P(c_{t+1} \mid c_t, \text{bin})$.
+          \item Hồ sơ cá nhân \texttt{PIF} + \texttt{user\_centroids} + \texttt{poi\_time\_pop}.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.43\textwidth}
+      \begin{alertblock}{Kết quả Test độc lập}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item \textbf{NDCG@10:} \textbf{0.2021}
+          \item \textbf{Recall@10:} \textbf{0.3068}
+          \item \textbf{Recall@1:} \textbf{0.1141}
+          \item \textbf{Coverage@10:} 0.5540
+          \item Khớp cực tốt với 58,6\% chuỗi độ dài 2.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 7
+\begin{frame}{Truy hồi mới (2): LightGCL -- SVD Graph Contrastive CF}
+  \begin{block}{Ý tưởng (Bài giảng Ch.\ 3.2.5 \& Ch.\ 10.5.2)}
+    \footnotesize Bù đắp độ thưa 0,048\% bằng lan truyền 2 lớp LightGCN trên đồ thị User--POI đối chiếu với nhánh tương phản toàn cục sinh từ phân rã SVD rút gọn ($q = 16$).
+  \end{block}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.53\textwidth}
+      \begin{block}{Hiệu chỉnh cân bằng Loss}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item Ban đầu \texttt{cl\_weight=0.2} + 1 neg làm InfoNCE lấn át BPR (\texttt{val\_NDCG@10 = 0.0199 -> 0.0176}).
+          \item Đổi sang \textbf{16 mẫu âm BPR} + \texttt{cl\_weight=0.02}: hội tụ mượt qua 35 epochs tới \textbf{0,0593} (222,67 MB VRAM).
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{alertblock}{Kết quả Test vs.\ \texttt{cf\_bpr}}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item \textbf{NDCG@10:} \textbf{0.0590} (+29,1\% vs.\ 0.0457, $p_{\text{Holm}}=2.5\times 10^{-20}$).
+          \item \textbf{Recall@10:} 0.1251 (+45,6\%).
+          \item \textbf{Tail Recall@10:} \textbf{0.1129} (gấp \textbf{11,7 lần} \texttt{cf\_bpr} 0.0097).
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 8
+\begin{frame}{Mô hình Tuần tự v2: STSASRecPlus}
+  \begin{block}{Ý tưởng (TiSASRec + STAN + LSTUR + ROTAN + GeoSAN + LoTNext)}
+    \footnotesize Kết hợp 16 mức thiên lệch khoảng cách--thời gian từng cặp vào attention, hợp nhất \texttt{user\_emb}, xoay 2D theo giờ mục tiêu và Content Gate quy nạp.
+  \end{block}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.53\textwidth}
+      \begin{block}{Điều chỉnh hàm mất mát thực nghiệm}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item \texttt{gBCE} tổng 64 mẫu âm gây lệch gradient 255:1 (\texttt{val\_NDCG@10 = 0.0806}).
+          \item Chuyển sang \textbf{Logit-Adjusted Sampled Softmax ($\tau_{la}=0,10$)} + \textbf{15\% GPU Geo-Hard Negatives}: đạt \textbf{0,1184} (260,42 MB VRAM).
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{alertblock}{Kết quả Test vs.\ \texttt{SASRec} v1}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item \textbf{NDCG@10:} \textbf{0.1205} (+33,7\% vs.\ 0.0901, $p_{\text{Holm}}=3.3\times 10^{-75}$).
+          \item \textbf{Recall@1:} \textbf{0.0671} (+159\% vs.\ 0.0259).
+          \item \textbf{Top1\% Pop Share:} giảm từ 50,66\% $\rightarrow$ \textbf{33,74\%}.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 9
+\begin{frame}{Mô hình Tương phản v2: CoSeRec (Thích ứng độ dài)}
+  \begin{block}{Ý tưởng (Bài giảng Ch.\ 10.4 \& Ch.\ 10.1.3 -- ICDE 2022)}
+    \footnotesize Khắc phục nhược điểm của \texttt{CL4SRec} v1 trên 58,6\% chuỗi độ dài 2 bằng phép biến đổi bảo toàn cấu trúc dựa trên ItemCF-IUF và địa lý.
+  \end{block}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.54\textwidth}
+      \begin{block}{Tăng cường thích ứng độ dài chuỗi}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item Dựng bảng 8 láng giềng theo \textbf{ItemCF-IUF} ($1/\log(1+|I_u|)$) + khoảng cách + danh mục.
+          \item Chuỗi ngắn ($\text{len} \le 3$): chỉ dùng \textit{Insert}, \textit{Substitute} và \textit{SimCSE dropout}; chuỗi dài ($\ge 4$): dùng cả 5 phép biến đổi.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.43\textwidth}
+      \begin{alertblock}{Kết quả Test vs.\ \texttt{CL4SRec} v1}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item \textbf{NDCG@10:} \textbf{0.1080} (+21,3\% vs.\ 0.0890, $p_{\text{Holm}}=4.7\times 10^{-32}$).
+          \item \textbf{Recall@1:} \textbf{0.0595} (+135\% vs.\ 0.0253).
+          \item Peak VRAM: 508,98 MB trên RTX 3060.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 10
+\begin{frame}{Stage-2 Tái xếp hạng: LightGBM LambdaRank v2 (30 Đặc trưng)}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.49\textwidth}
+      \begin{block}{Nâng cấp đặc trưng (18 $\rightarrow$ 30)}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item Tích hợp điểm số \& nghịch đảo hạng của \texttt{STSASRec+}, \texttt{CoSeRec}, \texttt{LightGCL}, \texttt{SASRec}, \texttt{CL4SRec}, \texttt{CF-BPR}, \texttt{Content}, \texttt{Popularity}.
+          \item Bổ sung tín hiệu \texttt{TransitionGraph}: \texttt{PIF}, xác suất chuyển tiếp POI/Cat-Hour, độ phổ biến theo khung giờ, khoảng cách tới \texttt{user\_centroid}.
+          \item Dừng sớm trên tập \texttt{validation} ở cây thứ \textbf{47}.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Top Feature Gain Drivers (Validation)}
+        \scriptsize
+        \begin{tabular}{lr}
+          \toprule
+          Đặc trưng & Tỷ trọng Gain \\
+          \midrule
+          \texttt{user\_poi\_pif\_log} (PIF) & \textbf{51,54\%} \\
+          \texttt{lightgcl\_rank\_inv} & 11,01\% \\
+          \texttt{dist\_km} & 5,21\% \\
+          \texttt{st\_plus\_rank\_inv} & 5,20\% \\
+          \texttt{coserec\_rank\_inv} & 3,60\% \\
+          \texttt{user\_cat\_ratio} & 3,00\% \\
+          \texttt{pop\_score} / \texttt{poi\_time\_slot\_pop} & 2,65\% / 2,20\% \\
+          \bottomrule
+        \end{tabular}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 11
+\begin{frame}{Kết quả Benchmark chính: 12 Mô hình (Full Ranking 39.113 POIs)}
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lccccccc}
+    \toprule
+    Mô hình & R@1 $\uparrow$ & R@5 $\uparrow$ & R@10 $\uparrow$ & NDCG@10 $\uparrow$ & MRR@10 $\uparrow$ & Cov@10 $\uparrow$ & In-Voc R@10 $\uparrow$ \\
+    \midrule
+    \texttt{popularity} (v1) & 0.0138 & 0.0425 & 0.0648 & 0.0355 & 0.0266 & 0.0184 & 0.0711 \\
+    \texttt{cf\_bpr} (v1) & 0.0169 & 0.0545 & 0.0859 & 0.0457 & 0.0335 & 0.2135 & 0.0943 \\
+    \texttt{content\_based} (v1) & 0.0022 & 0.0183 & 0.0294 & 0.0142 & 0.0095 & \textbf{0.8190} & 0.0323 \\
+    \texttt{lightgcl} (v2) & 0.0144 & 0.0681 & 0.1251 & 0.0590 & 0.0393 & 0.3940 & 0.1373 \\
+    \texttt{sequential} (SASRec v1) & 0.0259 & 0.1225 & 0.1626 & 0.0901 & 0.0674 & 0.3616 & 0.1785 \\
+    \texttt{sequential\_cl} (CL4SRec v1) & 0.0253 & 0.1225 & 0.1600 & 0.0890 & 0.0666 & 0.3537 & 0.1756 \\
+    \texttt{coserec} (v2) & 0.0595 & 0.1313 & 0.1649 & 0.1080 & 0.0903 & 0.4193 & 0.1809 \\
+    \texttt{st\_sasrec\_plus} (v2) & 0.0671 & 0.1461 & 0.1821 & 0.1205 & 0.1012 & 0.4132 & 0.1998 \\
+    \texttt{hybrid} / \texttt{rrf} (v1) & 0.0121 / 0.0148 & 0.1467 / 0.1334 & 0.1989 / 0.1740 & 0.1006 / 0.0913 & 0.0697 / 0.0652 & 0.4297 / 0.3729 & 0.2183 / 0.1910 \\
+    \texttt{transition\_graph} (v2) & \underline{0.1141} & \underline{0.2460} & \underline{0.3068} & \underline{0.2021} & \underline{0.1696} & 0.5540 & \underline{0.3367} \\
+    \texttt{ltr\_lgbm} v1 (snapshot) & 0.0881 & 0.2022 & 0.2539 & 0.1641 & 0.1361 & 0.4520 & 0.2787 \\
+    \textbf{\texttt{ltr\_lgbm} v2 (Tốt nhất)} & \textbf{0.1578} & \textbf{0.2951} & \textbf{0.3555} & \textbf{0.2500} & \textbf{0.2170} & \underline{0.6023} & \textbf{0.3902} \\
+    \bottomrule
+  \end{tabular}}
+  \vspace{0.3em}
+  \includegraphics[width=0.72\linewidth,height=0.33\textheight,keepaspectratio]{benchmark_comparison.png}
+\end{frame}
+
+% Slide 12
+\begin{frame}{Đối chứng v1 $\rightarrow$ v2, Ý nghĩa thống kê \& Ổn định 3 Seed}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.52\textwidth}
+      \begin{block}{5.000-Resample Paired Bootstrap (\texttt{NDCG@10})}
+        \scriptsize
+        \resizebox{\linewidth}{!}{%
+        \begin{tabular}{lcc}
+          \toprule
+          So sánh & $\Delta$ [CI 95\%] & $p_{\text{Holm}}$ \\
+          \midrule
+          \texttt{ltr\_lgbm} v2 vs.\ v1 & \textbf{+0.0859} [0.082, 0.090] & $< 10^{-100}$ \\
+          \texttt{ltr\_lgbm} v2 vs.\ \texttt{st\_plus} & +0.1295 [0.125, 0.134] & $< 10^{-100}$ \\
+          \texttt{st\_plus} vs.\ \texttt{SASRec} v1 & +0.0303 [0.027, 0.033] & $3.3\times 10^{-75}$ \\
+          \texttt{coserec} vs.\ \texttt{CL4SRec} v1 & +0.0190 [0.016, 0.022] & $4.7\times 10^{-32}$ \\
+          \texttt{lightgcl} vs.\ \texttt{cf\_bpr} & +0.0134 [0.011, 0.016] & $2.5\times 10^{-20}$ \\
+          \bottomrule
+        \end{tabular}%
+        }
+      \end{block}
+      \begin{alertblock}{Ổn định 3 Seed (42, 43, 44)}
+        \scriptsize \texttt{ltr\_lgbm} v2: \textbf{NDCG@10 = $0.2510 \pm 0.0059$}, \textbf{R@10 = $0.3561 \pm 0.0048$} (v1 là $0.1638 \pm 0.0013$).
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.58\textheight,keepaspectratio]{v1_vs_v2_comparison.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 13
+\begin{frame}{Ablation \& Kết quả thực nghiệm trung thực (RQ2, RQ3)}
+  \centering
+  \includegraphics[width=0.92\linewidth,height=0.45\textheight,keepaspectratio]{ablation_chart.png}
+  \vspace{0.25em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Kết quả Ablation chính}
+        \scriptsize Bỏ \texttt{sequential} làm Hybrid tụt xuống 0.0728; bỏ \texttt{content} nhích lên 0.1043. Ở \texttt{SASRec}, ngữ cảnh đẩy \texttt{R@1} +35,6\% (0.0259 vs.\ 0.0191).
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Kết quả âm dẫn tới nâng cấp}
+        \scriptsize \texttt{gBCE} tổng 64 mẫu âm gây lệch gradient (\texttt{val\_NDCG@10 = 0.0806}) và \texttt{CL4SRec} v1 thua \texttt{SASRec} v1 (0.0890 vs.\ 0.0901) $\rightarrow$ chuyển sang \texttt{LA-Softmax} và \texttt{CoSeRec}.
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 14
+\begin{frame}{Hiệu năng theo Lát cắt: Giải quyết dứt điểm "Nghẽn Manhattan"}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.45\textwidth}
+      \begin{block}{\texttt{ltr\_lgbm} v1 $\rightarrow$ v2 (\texttt{NDCG@10})}
+        \scriptsize
+        \resizebox{\linewidth}{!}{%
+        \begin{tabular}{lccc}
+          \toprule
+          Lát cắt ($N$) & v1 & v2 & Tăng \\
+          \midrule
+          \textbf{Manhattan} (13.891) & 0.1448 & \textbf{0.2259} & \textbf{+56,0\%} \\
+          Outer Bor.\ (4.518) & 0.2233 & \textbf{0.3240} & +45,1\% \\
+          Short len=2 (10.798) & 0.1579 & \textbf{0.2381} & +50,8\% \\
+          Med len 3--4 (5.595) & 0.1619 & \textbf{0.2518} & +55,5\% \\
+          Long len $\ge 5$ (2.016) & 0.2031 & \textbf{0.3087} & +52,0\% \\
+          \bottomrule
+        \end{tabular}%
+        }
+      \end{block}
+      \begin{alertblock}{Điểm nhấn}
+        \scriptsize Giữ cứng Nearest-150 theo Haversine ở Stage-1 giúp phục hồi điểm gần ở Manhattan dày đặc (\texttt{R@1}: 0.0772 $\rightarrow$ 0.1417).
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.58\textheight,keepaspectratio]{slice_performance.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 15
+\begin{frame}{Phân rã Head / Mid / Tail \& Kiểm toán phản thực tế IPS / SNIPS}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \begin{block}{Head / Mid / Tail (\texttt{NDCG@10} / \texttt{R@10})}
+        \scriptsize
+        \begin{itemize}
+          \setlength\itemsep{0.2em}
+          \item \textbf{Head} (12.351): \texttt{ltr\_lgbm} v2 đạt \textbf{0.3189 / 0.4430}.
+          \item \textbf{Mid} (2.872): \textbf{0.1911 / 0.2939} (gấp 7,3x \texttt{SASRec} v1).
+          \item \textbf{Tail} (1.550): \textbf{0.0735 / 0.1477}; riêng \texttt{lightgcl} đạt \textbf{Tail R@10 = 0.1129} (gấp 11,7x \texttt{cf\_bpr}).
+        \end{itemize}
+      \end{block}
+      \begin{alertblock}{Ước lượng không thiên lệch \texttt{SNIPS\_NDCG@10}}
+        \scriptsize \texttt{ltr\_lgbm} v2 dẫn đầu \textbf{0.2078} (\texttt{SNIPS\_R@10 = 0.3078}); \texttt{transition\_graph} 0.1616; \texttt{st\_sasrec\_plus} 0.0805 (vs.\ \texttt{SASRec} v1 0.0565).
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.58\textheight,keepaspectratio]{head_mid_tail_chart.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 16
+\begin{frame}{Beyond-Accuracy, Fairness Audit \& Cold-Item (4.608 POIs)}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.50\textwidth}
+      \begin{block}{Beyond-Accuracy \& Fairness}
+        \scriptsize
+        \begin{itemize}
+          \setlength\itemsep{0.18em}
+          \item \texttt{Top1Pct\_Pop\_Share}: \texttt{SASRec} 50,66\% $\rightarrow$ \texttt{st\_plus} \textbf{33,74\%}; \texttt{ltr\_lgbm} v1 38,78\% $\rightarrow$ v2 \textbf{31,03\%}.
+          \item \texttt{LongTail\_Ratio}: tăng từ 12,83\% lên \textbf{20,87\%}; \texttt{Cov@10 = 0.6023}.
+          \item Sai lệch Manhattan chỉ \textbf{0.0114} (76,59\% vs.\ GT 75,46\%); phủ 490/569 danh mục (\texttt{Cat\_JSD = 0.0114}; \texttt{st\_plus} thấp nhất 0.0098).
+        \end{itemize}
+      \end{block}
+      \begin{alertblock}{Inductive Cold-Item (4.608 POI chưa thấy)}
+        \scriptsize \texttt{spatial\_only} đạt \texttt{NDCG@10 = 0.1220}; \texttt{st\_plus\_inductive\_spatial} đạt \textbf{0.1188} (vượt v1 \texttt{inductive\_content\_spatial} 0.0969) và \texttt{Cov@10 = 0.9201}.
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.58\textheight,keepaspectratio]{accuracy_vs_novelty.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 17
+\begin{frame}{Kiến trúc Phục vụ CPU ($< 150\text{ ms}$) \& Chức năng Tri thức}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Tối ưu Phục vụ Online (FastAPI CPU)}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item Huấn luyện GPU RTX 3060 (max 509 MB VRAM); phục vụ \textbf{100\% CPU}.
+          \item Pre-cache embedding matrix \& vector hóa MMR giữ cả 12 mô hình $< 150\text{ ms}$.
+          \item \textbf{Switching Hybrid (\texttt{routing\_mode}):} tự chọn nhánh \texttt{ltr\_v2\_full}, \texttt{switching\_cold\_trail} hoặc \texttt{switching\_cold\_gps}.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Giải thích \& Tương tác trên Web UI}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.22em}
+          \item \textbf{TreeSHAP (\texttt{pred\_contrib=True}):} tính 3 yếu tố quyết định lớn nhất trong $< 1\text{ ms}$.
+          \item \textbf{Constraint Relaxation:} tự nới bán kính/danh mục khi rỗng kèm thông báo \texttt{Repair Proposal}.
+          \item \textbf{Dynamic Critiquing:} nút \texttt{Closer}, \texttt{More Novel}, \texttt{Diff Category}, \texttt{Similar Vibe}, \texttt{Dismiss}.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 18
+\begin{frame}{Kịch bản Trình diễn Trực tiếp (Web Prototype)}
+  \begin{block}{Ba kịch bản kiểm chứng trực tiếp trên React + Leaflet + FastAPI}
+    \footnotesize
+    \begin{enumerate}
+      \setlength\itemsep{0.45em}
+      \item \textbf{Returning Tourist Mode:} Chọn hành trình thực tại Manhattan, bật điểm đích thực tế, đối chiếu \texttt{ltr\_lgbm} v2 với \texttt{popularity}/\texttt{SASRec}, mở cửa sổ \texttt{Scores} xem đóng góp \textbf{TreeSHAP}.
+      \item \textbf{Cold-Start \& Dynamic Critiquing:} Chuyển sang chế độ khách mới, chọn điểm đầu bằng click bản đồ hoặc tìm kiếm có địa chỉ phụ (\texttt{Locate}), bấm \texttt{More Novel} / \texttt{Diff Category} để tái xếp hạng tức thì.
+      \item \textbf{Constraint Relaxation:} Lọc bán kính hẹp 0,5 km với danh mục hiếm để kích hoạt thông báo tự động nới lỏng \texttt{Repair Proposal}.
+    \end{enumerate}
+  \end{block}
+\end{frame}
+
+% Slide 19
+\begin{frame}{Khó khăn Kỹ thuật -- Nguyên nhân -- Giải pháp}
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{p{3.2cm}p{4.3cm}p{5.5cm}}
+    \toprule
+    Khó khăn & Nguyên nhân gốc rễ & Giải pháp đã kiểm chứng \\
+    \midrule
+    Nghẽn Stage-1 tại Manhattan (46,34\%) & Cắt Top-400 trong 15 km thuần theo \texttt{global\_pop} & Hợp 5 nguồn giữ cứng Nearest-150 theo Haversine (\textbf{60,81\%}) \\
+    \texttt{gBCE} hội tụ chậm (0.0806) & Tổng 64 hạng tử âm gây lệch gradient 255:1 & Chuyển sang LA-Softmax ($\tau_{la}=0,10$) + 15\% Geo-Hard (\textbf{0.1205}) \\
+    \texttt{CL4SRec} yếu trên chuỗi ngắn & Phép \textit{Crop/Mask} phá chuỗi độ dài 2 (58,6\% test) & Nâng cấp \texttt{CoSeRec} (ItemCF-IUF \textit{Insert/Substitute} + SimCSE) \\
+    Cold-start API vượt 150 ms (155,35 ms) & Copy ma trận mỗi request và vòng lặp MMR scalar & Pre-cache embedding lúc khởi động và vector hóa MMR (\textbf{15/15 test đạt $<150\text{ ms}$}) \\
+    \bottomrule
+  \end{tabular}}
+\end{frame}
+
+% Slide 20
+\begin{frame}{Phân định nguồn gốc, Hạn chế \& Hướng phát triển}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Phân định nguồn gốc (Attribution)}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.2em}
+          \item \textbf{Tái sử dụng:} Dữ liệu công khai \texttt{Massive-STEPS-New-York}; thư viện \texttt{PyTorch}, \texttt{implicit}, \texttt{LightGBM}, \texttt{FastAPI}, \texttt{React}, \texttt{Leaflet}.
+          \item \textbf{Tự phát triển:} Pipeline chống rò rỉ, 12 mô hình, kiểm toán thống kê/IPS/Fairness, API CPU (TreeSHAP, Switching, Relaxation, Critiquing), UI bản đồ và 15 tests.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Hạn chế \& Hướng phát triển}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.2em}
+          \item \textbf{Hạn chế:} Nhánh \texttt{cold\_user} offline ít mẫu ($n=11$) và không có lịch sử giao nhau; chưa dùng siêu đồ thị đa phiên và văn bản review.
+          \item \textbf{Mở rộng:} Tích hợp Spatio-Temporal Hypergraph (\texttt{STHGCN}), nhúng ngữ nghĩa review và khảo sát sở thích chủ động khi onboarding.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Slide 21
+\begin{frame}{Kết luận}
+  \begin{block}{Tổng kết đóng góp chính của đồ án (v1 $\rightarrow$ v2)}
+    \footnotesize
+    \begin{itemize}
+      \setlength\itemsep{0.45em}
+      \item Hoàn thiện hệ thống Next-POI \textbf{12 mô hình} bám sát lý thuyết IT4613 và các nghiên cứu 2020--2025 trên tập \texttt{Massive-STEPS-New-York}.
+      \item Nâng \texttt{ltr\_lgbm} từ \texttt{NDCG@10 = 0.1641} (v1) lên \textbf{0.2500 (v2, +52,4\%)}, \texttt{Recall@10 = 0.3555}, \texttt{Coverage@10 = 0.6023}, và lát cắt Manhattan \textbf{+56,0\%} ($p_{\text{Holm}} < 10^{-100}$).
+      \item Triển khai thực tế trên CPU ($< 150\text{ ms}$) với \textbf{TreeSHAP}, \textbf{Switching Hybrid}, \textbf{Constraint Relaxation} và \textbf{Dynamic Critiquing}; toàn bộ \textbf{15/15 tests đạt chuẩn}.
+    \end{itemize}
+  \end{block}
+  \vspace{0.3em}
+  \centering
+  \textbf{Cảm ơn Thầy/Cô và các bạn đã lắng nghe!}
+\end{frame}
+
+% Backup 1
+\begin{frame}{Dự phòng 1 (Q\&A): Định nghĩa Độ đo \& Bảng Beyond-Accuracy}
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lcccccc}
+    \toprule
+    Mô hình & Cov@10 & Novelty@10 & ILD@10 & Top1\%Pop & LongTail & SNIPS\_NDCG@10 \\
+    \midrule
+    \texttt{popularity} & 0.0184 & 9.72 & 0.9285 & 90.81\% & 0.00\% & 0.0093 \\
+    \texttt{cf\_bpr} & 0.2135 & 13.19 & 0.9316 & 21.32\% & 11.94\% & 0.0245 \\
+    \texttt{lightgcl} & 0.3940 & 12.47 & \textbf{0.9510} & 46.95\% & \textbf{25.20\%} & 0.0475 \\
+    \texttt{sequential} (v1) & 0.3616 & 11.82 & 0.9285 & 50.66\% & 7.98\% & 0.0565 \\
+    \texttt{st\_sasrec\_plus} (v2) & 0.4132 & 12.70 & 0.9368 & 33.74\% & 14.29\% & 0.0805 \\
+    \texttt{coserec} (v2) & 0.4193 & 12.79 & 0.9365 & 32.53\% & 14.97\% & 0.0691 \\
+    \texttt{transition\_graph} (v2) & 0.5540 & 13.01 & 0.7984 & 31.07\% & 19.53\% & 0.1616 \\
+    \texttt{ltr\_lgbm} v1 & 0.4520 & 12.51 & 0.9343 & 38.78\% & 12.83\% & -- \\
+    \textbf{\texttt{ltr\_lgbm} v2} & \textbf{0.6023} & \textbf{13.03} & 0.9128 & \textbf{31.03\%} & 20.87\% & \textbf{0.2078} \\
+    \bottomrule
+  \end{tabular}}
+\end{frame}
+
+% Backup 2
+\begin{frame}{Dự phòng 2 (Q\&A): Head/Mid/Tail chi tiết \& Case Study}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Tail Recall@10 (1.550 queries)}
+        \scriptsize
+        \texttt{popularity}: 0.0000 \\
+        \texttt{cf\_bpr}: 0.0097 \\
+        \texttt{sequential} (v1): 0.0200 \\
+        \texttt{lightgcl} (v2): \textbf{0.1129} (11,7x) \\
+        \texttt{ltr\_lgbm} v2: \textbf{0.1477} (\texttt{NDCG@10=0.0735})
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Case Studies (\texttt{case\_studies.json})}
+        \scriptsize
+        \textbf{Thành công (\texttt{2013\_1024340}):} Sau \texttt{Natalie Bakery}, \texttt{ltr\_lgbm} xếp đúng \texttt{JP Bridal Wedding Gowns} hạng \#1 (vượt qua \texttt{Chinatown}).\\
+        \textbf{Thất bại (\texttt{2013\_1014086}):} Sau Wine Bar ở Midtown, \texttt{Industry Bar} bị vùng mật độ cao quanh Times Square lấn át.
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% Backup 3
+\begin{frame}{Dự phòng 3 (Q\&A): Phần cứng GPU \& Quản lý nhánh Git}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Tài nguyên RTX 3060 (6 GB VRAM)}
+        \footnotesize
+        \begin{itemize}
+          \item \texttt{sequential} (v1): 130,59 MB
+          \item \texttt{sequential\_cl} (v1): 219,53 MB
+          \item \texttt{lightgcl} (v2): 222,67 MB
+          \item \texttt{st\_sasrec\_plus} (v2): 260,42 MB
+          \item \texttt{coserec} (v2): 508,98 MB ($< 9\%$ VRAM)
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Lệnh Git \& Tái lập}
+        \scriptsize
+        \texttt{git checkout archive/v1-baseline} \\
+        \texttt{git checkout feat/recsys-v2-upgrades} \\
+        \texttt{python -m src.train --model all} \\
+        \texttt{python -m src.evaluation.run\_experiments} \\
+        \texttt{python -m pytest tests/ -v} (15/15 PASSED)
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}
