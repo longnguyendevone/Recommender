@@ -1,0 +1,468 @@
+\documentclass[aspectratio=43,9pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+\usepackage[vietnamese]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\graphicspath{{../artifacts/}{../artifacts/eda/}{../artifacts/experiments/}{./}}
+
+\usetheme{Madrid}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{%
+  \hfill\usebeamerfont{footline}\usebeamercolor[fg]{footline}%
+  \insertframenumber/\inserttotalframenumber\hspace*{4mm}\vspace*{2mm}%
+}
+
+\setbeamersize{text margin left=0.6cm, text margin right=0.6cm}
+\setlength{\leftmargini}{1.2em}
+\renewcommand{\arraystretch}{1.15}
+
+\definecolor{NavyPrimary}{HTML}{1E3A5F}
+\definecolor{TealAccent}{HTML}{0F766E}
+\definecolor{SoftBg}{HTML}{F8FAFC}
+
+\setbeamercolor{structure}{fg=NavyPrimary}
+\setbeamercolor{palette primary}{bg=NavyPrimary,fg=white}
+\setbeamercolor{palette secondary}{bg=TealAccent,fg=white}
+\setbeamercolor{palette tertiary}{bg=NavyPrimary,fg=white}
+\setbeamercolor{frametitle}{bg=NavyPrimary,fg=white}
+\setbeamercolor{block title}{bg=NavyPrimary,fg=white}
+\setbeamercolor{block body}{bg=SoftBg,fg=black}
+\setbeamercolor{block title alerted}{bg=TealAccent,fg=white}
+\setbeamercolor{block body alerted}{bg=SoftBg,fg=black}
+
+\title[Gợi ý Địa điểm Du lịch NYC]{Hệ thống Gợi ý Địa điểm Du lịch\\Tiếp theo theo Ngữ cảnh tại New York}
+\subtitle{Báo cáo Đánh giá Dự án Toàn diện (RQ1--RQ4) -- HUST IT4613}
+\author{Nhóm Thực hiện Đồ án IT4613}
+\institute{Trường Công nghệ Thông tin và Truyền thông -- Đại học Bách khoa Hà Nội}
+\date{\today}
+
+\begin{document}
+
+%---------------------------------------------------------
+% Slide 1: Title
+%---------------------------------------------------------
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 2: Agenda
+%---------------------------------------------------------
+\begin{frame}{Nội dung Trình bày}
+  \begin{enumerate}
+    \setlength\itemsep{0.65em}
+    \item \textbf{Đặt vấn đề \& 4 Câu hỏi Nghiên cứu (RQ1--RQ4):} Bài toán Next-POI theo ngữ cảnh tại NYC.
+    \item \textbf{Dữ liệu, EDA \& Chống rò rỉ:} Massive-STEPS NYC (272.368 check-in), điền khuyết và \texttt{BallTree}.
+    \item \textbf{Kiến trúc 8 Mô hình:} Từ Baselines cổ điển đến SASRec, CL4SRec, RRF và LightGBM LambdaRank.
+    \item \textbf{Thực nghiệm Đầy đủ:} Benchmark 8 mô hình, ổn định 3 seed, Bootstrap CI + Holm-Wilcoxon, Ablation, Lát cắt, Cold-Item và Beyond-Accuracy.
+    \item \textbf{Hệ thống Web Prototype \& Tổng kết:} FastAPI CPU ($<150\text{ ms}$), bản đồ React + Leaflet và hướng phát triển.
+  \end{enumerate}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 3: Problem Formulation & RQs
+%---------------------------------------------------------
+\begin{frame}{Bài toán Next-POI và Câu hỏi Nghiên cứu}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.56\textwidth}
+      \begin{block}{Phát biểu Bài toán}
+        \footnotesize Cho chuỗi hành trình $S = ((p_1,\tau_1),\dots,(p_t,\tau_t))$ cùng ràng buộc thực tế (bán kính $R_{\max}$, danh mục, giờ $h$, đa dạng $\lambda_{\text{MMR}}$), xếp hạng toàn bộ 39.113 POI để dự đoán điểm kế tiếp $p_{t+1}$.
+      \end{block}
+      \vspace{0.2em}
+      \begin{block}{4 Câu hỏi Nghiên cứu}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.18em}
+          \item \textbf{RQ1:} Tuần tự sâu và LambdaRank có vượt trội có ý nghĩa thống kê?
+          \item \textbf{RQ2:} Đặc trưng/thành phần nào quyết định hiệu năng ở SASRec và Hybrid?
+          \item \textbf{RQ3:} Vì sao Hybrid tụt \texttt{Recall@1} và LambdaRank giải quyết ra sao?
+          \item \textbf{RQ4:} Hiệu năng theo lát cắt, 8,89\% cold-item và cân bằng đa dạng?
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.41\textwidth}
+      \centering
+      \vspace{0.25em}
+      \resizebox{\linewidth}{!}{%
+        \begin{tikzpicture}[
+          node distance=0.45cm,
+          box/.style={rectangle, rounded corners=4pt, draw=NavyPrimary, fill=SoftBg, text width=3.8cm, align=center, font=\footnotesize, inner sep=4pt},
+          arr/.style={-{Stealth[length=2mm]}, thick, NavyPrimary}
+        ]
+          \node[box] (in1) {\textbf{Hành trình đã đi}\\Chuỗi POI, danh mục, tọa độ, giờ};
+          \node[box, below=of in1] (in2) {\textbf{Ràng buộc Ngữ cảnh}\\Bán kính $R_{\max}$, giờ $h$, danh mục, MMR};
+          \node[box, below=of in2, draw=TealAccent, fill=white] (proc) {\textbf{Tầng 1 + Tầng 2 LTR}\\BallTree + SASRec/CF + LambdaRank};
+          \node[box, below=of proc, fill=NavyPrimary, text=white] (out) {\textbf{Top-$K$ Giải thích}\\Độ trễ CPU $<150\text{ ms}$};
+          \draw[arr] (in1) -- (in2);
+          \draw[arr] (in2) -- (proc);
+          \draw[arr] (proc) -- (out);
+        \end{tikzpicture}%
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 4: Dataset & Splits
+%---------------------------------------------------------
+\begin{frame}{Bộ Dữ liệu và Nguyên tắc Chống rò rỉ}
+  \begin{block}{Massive-STEPS New York (cấu hình \texttt{tabular})}
+    \footnotesize 272.368 check-in và 92.041 hành trình thực tế tại NYC. Giữ nguyên 3 tập chia chuẩn và fit toàn bộ bộ ánh xạ ID (\texttt{0=PAD}, \texttt{1=OOV}) chỉ trên tập \texttt{train}.
+  \end{block}
+  \vspace{0.25em}
+  \begin{table}
+    \centering
+    \footnotesize
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{@{}lrrrrr@{}}
+      \toprule
+      \textbf{Tập dữ liệu} & \textbf{Check-in} & \textbf{Chuỗi ($\ge 2$)} & \textbf{User} & \textbf{POI} & \textbf{Mục tiêu OOV} \\
+      \midrule
+      Huấn luyện (\texttt{train}) & 190.740 & 64.428 & 6.917 & 39.113 & 0,00\% \\
+      Kiểm định (\texttt{validation}) & 27.201 & 9.204 & 3.874 & 13.306 & 9,18\% \\
+      Kiểm thử (\texttt{test}) & 54.427 & 18.409 & 6.227 & 20.416 & 8,89\% \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  \vspace{0.2em}
+  \begin{alertblock}{Kiểm chứng chất lượng và tính toàn vẹn}
+    \footnotesize
+    \begin{itemize}
+      \setlength\itemsep{0.18em}
+      \item Khoảng \textbf{7,2\%} check-in thiếu tọa độ/tên quán; được điền khuyết xác định từ tọa độ khu vực (\texttt{venue\_city}) và danh mục (không dùng thống kê tập test).
+      \item Bộ test tự động xác nhận không giao nhau \texttt{trail\_id} giữa 3 tập, 0 \texttt{NaN}, và khớp chính xác \texttt{BallTree} với tính Haversine vét cạn.
+    \end{itemize}
+  \end{alertblock}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 5: EDA Part 1 - Trajectories & Categories
+%---------------------------------------------------------
+\begin{frame}{Phân tích Khám phá (EDA): Hành trình \& Danh mục}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.485\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.46\textheight,keepaspectratio]{trajectory_length_dist.png}
+      \vspace{0.2em}
+      \begin{block}{\footnotesize Chuỗi ngắn chiếm đa số}
+        \footnotesize 58,6\% chuỗi test chỉ có 2 điểm (1 điểm tiền tố), khiến tín hiệu lịch sử ngắn cần kết hợp đa mô hình.
+      \end{block}
+    \end{column}
+    \begin{column}{0.485\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.46\textheight,keepaspectratio]{top_categories.png}
+      \vspace{0.2em}
+      \begin{block}{\footnotesize 569 danh mục đô thị}
+        \footnotesize Ẩm thực, cà phê, công viên và ga tàu điện ngầm chiếm tỷ trọng cao nhất trong nhịp sống NYC.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 6: EDA Part 2 - Spatial Density & Preprocessing
+%---------------------------------------------------------
+\begin{frame}{Phân tích Không gian \& Quy trình Đặc trưng}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.45\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.68\textheight,keepaspectratio]{spatial_heatmap.png}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \begin{block}{Đặc điểm Không gian \& Độ thưa}
+        \footnotesize Check-in tập trung đậm đặc ở Manhattan (13.891 chuỗi test) và thưa hơn ở Brooklyn/Queens (4.518 chuỗi); mật độ ma trận chỉ \textbf{0,048\%}.
+      \end{block}
+      \vspace{0.2em}
+      \begin{block}{Mã hóa Không gian - Thời gian}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.18em}
+          \item Thời gian tuần hoàn $(\sin,\cos)$ cho giờ và thứ.
+          \item Bước nhảy $\log(1+\Delta\text{dist})$ và $\log(1+\Delta\text{time})$.
+          \item Chỉ mục Haversine \texttt{BallTree} trên 39.113 POI.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 7: 8 Models Overview
+%---------------------------------------------------------
+\begin{frame}{Kiến trúc 8 Mô hình Gợi ý}
+  \centering
+  \resizebox{\textwidth}{!}{%
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{@{}llcccc@{}}
+      \toprule
+      \textbf{Mô hình} & \textbf{Cơ chế chính} & \textbf{Thứ tự} & \textbf{Không gian} & \textbf{Cold-Start} & \textbf{Train} \\
+      \midrule
+      \texttt{popularity} & Phổ biến toàn cục + cục bộ \texttt{BallTree} & Không & Có & Có & CPU \\
+      \texttt{cf\_bpr} & BPR-MF 64 chiều + fold-in phiên & Không & Không & Gộp phiên & CPU \\
+      \texttt{content\_based} & TF-IDF 4.096d suy giảm gần đây + khoảng cách & Gần đây & Có & Có & CPU \\
+      \texttt{sequential} & SASRec (POI + Cat + Time + Delta, 64 neg) & Có & Có & Có & GPU (131MB) \\
+      \texttt{sequential\_cl} & CL4SRec (Crop/Mask/Reorder + NT-Xent) & Có & Có & Có & GPU (220MB) \\
+      \texttt{hybrid} & Truy xuất \texttt{BallTree} + Min-Max Weighted & Kế thừa & Lọc cứng & Có & CPU \\
+      \texttt{hybrid\_rrf} & Reciprocal Rank Fusion ($k_{\text{rrf}}=20$) & Kế thừa & Lọc cứng & Có & CPU \\
+      \textbf{\texttt{ltr\_lgbm}} & \textbf{2-Stage LightGBM LambdaRank (18 đặc trưng)} & \textbf{Kế thừa} & \textbf{Lọc cứng} & \textbf{Có} & \textbf{CPU (Val)} \\
+      \bottomrule
+    \end{tabular}%
+  }
+  \vspace{0.35em}
+  \begin{block}{Thiết kế Tầng 2 \texttt{ltr\_lgbm} (Không rò rỉ dữ liệu)}
+    \footnotesize Giai đoạn 1 lấy $\sim$500 ứng viên (\texttt{BallTree} 15km $\cup$ Top-100 SASRec $\cup$ Top-50 CF, đạt \textbf{46,34\% candidate recall} trên \texttt{validation}). Giai đoạn 2 học \texttt{LGBMRanker} trên 18 đặc trưng (raw score + $1/(1+\text{rank})$ từ các mô hình tầng 1, khoảng cách, độ phổ biến, liên tục danh mục, độ dài chuỗi, khung giờ) chỉ dùng tập \texttt{validation}.
+  \end{block}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 8: Main 8-Model Benchmark
+%---------------------------------------------------------
+\begin{frame}{RQ1: Kết quả Benchmark Đầy đủ trên Tập Test (18.409 Chuỗi)}
+  \centering
+  \resizebox{\textwidth}{!}{%
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{@{}lrrrrrrrr@{}}
+      \toprule
+      \textbf{Mô hình} & \textbf{R@1} & \textbf{R@5} & \textbf{R@10} & \textbf{NDCG@5} & \textbf{NDCG@10} & \textbf{MRR@10} & \textbf{Cov@10} & \textbf{In-Voc R@10} \\
+      \midrule
+      \texttt{popularity} & 0,0138 & 0,0425 & 0,0648 & 0,0283 & 0,0355 & 0,0266 & 0,0184 & 0,0711 \\
+      \texttt{cf\_bpr} & 0,0169 & 0,0545 & 0,0859 & 0,0356 & 0,0457 & 0,0335 & 0,2135 & 0,0943 \\
+      \texttt{content\_based} & 0,0022 & 0,0183 & 0,0294 & 0,0106 & 0,0142 & 0,0095 & \textbf{0,8190} & 0,0323 \\
+      \texttt{sequential} & 0,0259 & 0,1225 & 0,1626 & 0,0771 & 0,0901 & 0,0674 & 0,3616 & 0,1785 \\
+      \texttt{sequential\_cl} & 0,0253 & 0,1225 & 0,1600 & 0,0768 & 0,0890 & 0,0666 & 0,3537 & 0,1756 \\
+      \texttt{hybrid} & 0,0121 & 0,1467 & 0,1989 & 0,0836 & 0,1006 & 0,0697 & 0,4297 & 0,2183 \\
+      \texttt{hybrid\_rrf} & 0,0148 & 0,1334 & 0,1740 & 0,0781 & 0,0913 & 0,0652 & 0,3729 & 0,1910 \\
+      \textbf{\texttt{ltr\_lgbm}} & \textbf{0,0881} & \textbf{0,2022} & \textbf{0,2539} & \textbf{0,1473} & \textbf{0,1641} & \textbf{0,1361} & 0,4520 & \textbf{0,2787} \\
+      \bottomrule
+    \end{tabular}%
+  }
+  \vspace{0.3em}
+  \begin{block}{Bước nhảy từ \texttt{ltr\_lgbm} (Full-Ranking 39.113 POI)}
+    \footnotesize So với chọn ngẫu nhiên ($10/39.113 = 0,000256$), \texttt{ltr\_lgbm} đạt mức cải thiện \textbf{992 lần} (\textbf{Recall@10 = 0,2539}; \textbf{0,2787} trên POI đã biết), tăng \textbf{+63,1\% NDCG@10} so với \texttt{hybrid} và tăng \textbf{3,4 lần Recall@1} so với \texttt{sequential}.
+  \end{block}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 9: Visual Benchmark
+%---------------------------------------------------------
+\begin{frame}{RQ1: So sánh Trực quan 8 Mô hình}
+  \centering
+  \includegraphics[width=0.94\textwidth,height=0.52\textheight,keepaspectratio]{benchmark_comparison.png}
+  \vspace{0.25em}
+  \begin{block}{Nhận xét tổng quát}
+    \footnotesize Mô hình tuần tự gấp đôi \texttt{cf\_bpr}; \texttt{hybrid} tăng mạnh Top-5/Top-10 nhưng bị tụt \texttt{Recall@1}; \texttt{ltr\_lgbm} thống trị toàn diện cả \texttt{Recall@1} (0,0881), \texttt{Recall@10} (0,2539), \texttt{NDCG@10} (0,1641) và \texttt{MRR@10} (0,1361).
+  \end{block}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 10: 3-Seed Stability & Statistical Significance
+%---------------------------------------------------------
+\begin{frame}{RQ1: Độ ổn định 3 Seed \& Kiểm định Thống kê}
+  \begin{block}{Độ ổn định qua 3 hạt giống ngẫu nhiên (Seeds 42, 43, 44)}
+    \centering
+    \footnotesize
+    \setlength{\tabcolsep}{5pt}
+    \begin{tabular}{@{}lcccc@{}}
+      \toprule
+      \textbf{Mô hình} & \textbf{Recall@1} & \textbf{Recall@10} & \textbf{NDCG@10} & \textbf{MRR@10} \\
+      \midrule
+      \texttt{cf\_bpr} & $0{,}0166 \pm 0{,}0003$ & $0{,}0868 \pm 0{,}0022$ & $0{,}0459 \pm 0{,}0008$ & $0{,}0336 \pm 0{,}0004$ \\
+      \texttt{sequential} & $0{,}0268 \pm 0{,}0008$ & $0{,}1605 \pm 0{,}0018$ & $0{,}0900 \pm 0{,}0002$ & $0{,}0678 \pm 0{,}0004$ \\
+      \textbf{\texttt{ltr\_lgbm}} & $\mathbf{0{,}0884 \pm 0{,}0016}$ & $\mathbf{0{,}2537 \pm 0{,}0008}$ & $\mathbf{0{,}1638 \pm 0{,}0013}$ & $\mathbf{0{,}1359 \pm 0{,}0014}$ \\
+      \bottomrule
+    \end{tabular}
+  \end{block}
+  \vspace{0.25em}
+  \begin{block}{Kiểm định \texttt{NDCG@10}: Paired Bootstrap 95\% CI (5.000 lần) \& Holm-Wilcoxon}
+    \centering
+    \footnotesize
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{@{}lrrrc@{}}
+      \toprule
+      \textbf{Cặp so sánh} & \textbf{Chênh lệch} & \textbf{95\% Bootstrap CI} & \textbf{$p_{\text{Holm}}$} & \textbf{Ý nghĩa} \\
+      \midrule
+      \texttt{ltr\_lgbm} vs.\ \texttt{hybrid} & $+0{,}0634$ & $[+0{,}0607, +0{,}0662]$ & $<10^{-100}$ & Có \\
+      \texttt{ltr\_lgbm} vs.\ \texttt{sequential} & $+0{,}0739$ & $[+0{,}0709, +0{,}0769]$ & $<10^{-100}$ & Có \\
+      \texttt{hybrid} vs.\ \texttt{sequential} & $+0{,}0105$ & $[+0{,}0083, +0{,}0126]$ & $1{,}70 \times 10^{-19}$ & Có \\
+      \texttt{sequential} vs.\ \texttt{sequential\_cl} & $+0{,}0012$ & $[-0{,}0004, +0{,}0027]$ & $0{,}1897$ & Không \\
+      \texttt{sequential} vs.\ \texttt{cf\_bpr} & $+0{,}0445$ & $[+0{,}0407, +0{,}0481]$ & $1{,}58 \times 10^{-126}$ & Có \\
+      \bottomrule
+    \end{tabular}
+  \end{block}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 11: RQ2 - Ablation Studies
+%---------------------------------------------------------
+\begin{frame}{RQ2: Thực nghiệm Loại bỏ Thành phần (Ablation Study)}
+  \centering
+  \includegraphics[width=0.96\textwidth,height=0.45\textheight,keepaspectratio]{ablation_chart.png}
+  \vspace{0.2em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.485\textwidth}
+      \begin{block}{\footnotesize Thành phần trong \texttt{Hybrid}}
+        \footnotesize Bỏ \texttt{sequential} làm \texttt{NDCG@10} giảm mạnh nhất ($0{,}1006 \to 0{,}0728$); bỏ \texttt{cf} giảm xuống $0{,}0869$. Ngược lại, \texttt{hybrid\_no\_content} tăng lên \textbf{0,1043} (\texttt{R@1 = 0,0191}), cho thấy TF-IDF thô gây nhiễu trên truy vấn quen.
+      \end{block}
+    \end{column}
+    \begin{column}{0.485\textwidth}
+      \begin{block}{\footnotesize Đặc trưng trong \texttt{SASRec}}
+        \footnotesize Bổ sung danh mục, thời gian và bước nhảy không gian giúp tăng \textbf{Recall@1 thêm +35,6\%} ($0{,}0191 \to 0{,}0259$), còn \texttt{id\_only} đạt \texttt{Recall@10} nhỉnh hơn ($0{,}1720$) nhờ dồn toàn bộ 64 chiều cho ID địa điểm.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 12: RQ3 - Stage-2 Calibration & Feature Importance
+%---------------------------------------------------------
+\begin{frame}{RQ3: Khắc phục Tụt \texttt{Recall@1} bằng Learning-to-Rank}
+  \begin{block}{Vì sao Weighted Hybrid tụt \texttt{Recall@1} ($0{,}0259 \to 0{,}0121$) còn RRF chưa đủ mạnh?}
+    \footnotesize Phép chuẩn hóa min-max theo từng truy vấn đẩy ứng viên gần hoặc điểm CF cục bộ lên mức 1,0, lấn át ứng viên Top-1 của SASRec ($p_{\text{Holm}} = 3{,}8 \times 10^{-35}$). RRF khôi phục một phần (\texttt{R@1=0,0148}) nhưng bỏ qua biên độ điểm và ngữ cảnh khoảng cách.
+  \end{block}
+  \vspace{0.25em}
+  \begin{block}{Tầm quan trọng Đặc trưng trong \texttt{ltr\_lgbm} (Gain Importance)}
+    \footnotesize \texttt{LGBMRanker} kết hợp trực tiếp điểm gốc, thứ hạng nghịch đảo và khoảng cách địa lý để nâng \texttt{Recall@1} lên \textbf{0,0881}:
+    \vspace{0.2em}
+    \begin{itemize}
+      \setlength\itemsep{0.15em}
+      \item \textbf{Thứ hạng & điểm tầng 1:} \texttt{cf\_rank\_inv} (32,1\%), \texttt{seq\_cl\_rank\_inv} (18,2\%), \texttt{cf\_score} (11,4\%), \texttt{seq\_rank\_inv} (10,7\%), \texttt{content\_rank\_inv} (4,8\%).
+      \item \textbf{Không gian & độ phổ biến:} \texttt{dist\_km} (6,4\%), \texttt{spatial\_prox} (5,9\%), \texttt{log\_train\_pop} (2,7\%).
+    \end{itemize}
+  \end{block}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 13: RQ4 - Slice Evaluation
+%---------------------------------------------------------
+\begin{frame}{RQ4: Hiệu năng theo Lát cắt Hành trình & Địa lý}
+  \centering
+  \includegraphics[width=0.92\textwidth,height=0.47\textheight,keepaspectratio]{slice_performance.png}
+  \vspace{0.2em}
+  \begin{block}{Phân tích theo Lát cắt (\texttt{ltr\_lgbm})}
+    \footnotesize
+    \begin{itemize}
+      \setlength\itemsep{0.15em}
+      \item \textbf{Độ dài chuỗi:} Từ chuỗi ngắn ($len=2$: \texttt{NDCG@10 = 0,1579}, \texttt{R@10 = 0,2380}) tăng mạnh lên chuỗi dài ($len \ge 5$: \textbf{NDCG@10 = 0,2031}, \textbf{R@10 = 0,3229}).
+      \item \textbf{Địa lý:} Khu vực ngoại ô (\texttt{outer\_boroughs}, $n=4.518$) đạt \textbf{NDCG@10 = 0,2233} (\texttt{R@10 = 0,3453}), cao hơn khu vực Manhattan đông đúc (\texttt{0,1448}) nơi hàng nghìn quán cạnh tranh trong vài trăm mét.
+    \end{itemize}
+  \end{block}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 14: RQ4 - Inductive Cold-Item & Beyond-Accuracy
+%---------------------------------------------------------
+\begin{frame}{RQ4: Inductive Cold-Item \& Chỉ số Beyond-Accuracy}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.485\textwidth}
+      \begin{block}{Xếp hạng 4.608 POI Mới (1.636 Truy vấn OOV)}
+        \footnotesize Chỉ dùng tên, danh mục và tọa độ (không dùng lịch sử test):
+        \vspace{0.25em}
+        \begin{center}
+          \scriptsize
+          \begin{tabular}{@{}lrrr@{}}
+            \toprule
+            \textbf{Phương pháp} & \textbf{R@10} & \textbf{NDCG@10} & \textbf{Cov@10} \\
+            \midrule
+            \texttt{random} & 0,0024 & 0,0015 & 0,9698 \\
+            \texttt{content\_only} & 0,0324 & 0,0179 & 0,6632 \\
+            \texttt{local\_cat\_pop} & 0,1883 & 0,1060 & 0,6970 \\
+            \texttt{ind\_cnt\_spatial} & 0,1925 & 0,0969 & \textbf{0,9076} \\
+            \textbf{\texttt{spatial\_only}} & \textbf{0,2176} & \textbf{0,1220} & 0,8867 \\
+            \bottomrule
+          \end{tabular}
+        \end{center}
+        \vspace{0.2em}
+        Khoảng cách địa lý đạt gấp \textbf{89 lần} ngẫu nhiên với địa điểm hoàn toàn mới.
+      \end{block}
+    \end{column}
+    \begin{column}{0.485\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.44\textheight,keepaspectratio]{accuracy_vs_novelty.png}
+      \vspace{0.15em}
+      \begin{block}{\footnotesize Độ mới, Đa dạng & Thiên vị}
+        \footnotesize \texttt{popularity} dồn \textbf{90,8\%} gợi ý vào Top-1\% quán nổi tiếng (0\% long-tail). \texttt{ltr\_lgbm} giảm xuống \textbf{38,8\%}, nâng long-tail lên \textbf{12,8\%} và đạt \textbf{ILD@10 cao nhất (0,9343)}.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 15: Qualitative Case Studies
+%---------------------------------------------------------
+\begin{frame}{Phân tích Tình huống Thực tế tại NYC (Case Studies)}
+  \begin{block}{Tình huống Thành công (Hành trình \texttt{2013\_1024340}, 9 điểm dừng tại Brooklyn/NYC)}
+    \footnotesize Sau chuỗi \emph{Brooklyn-Queens Expy $\to$ Popeyes $\to$ Lounge 18 $\to$ Natalie Bakery}, điểm tiếp theo thực tế là \emph{JP Bridal Wedding Gowns}. \texttt{popularity} gợi ý địa danh chung (\emph{Manhattan Bridge}); \texttt{sequential} lặp lại \emph{Natalie Bakery}; \texttt{hybrid} xếp ở hạng \#2; còn \textbf{\texttt{ltr\_lgbm} dự đoán đúng ở hạng \#1}.
+  \end{block}
+  \vspace{0.3em}
+  \begin{alertblock}{Phân tích Lỗi (Hành trình \texttt{2013\_1014086}, khu vực Midtown)}
+    \footnotesize Sau chuỗi \emph{The Pulp \& The Bean (Cafe) $\to$ Artichoke Pizza $\to$ STORY $\to$ Kashkaval (Wine Bar)}, du khách ghé \emph{Industry Bar (Gay Bar)}. Các mô hình dự đoán \emph{Times Square} (\texttt{ltr\_lgbm}) hoặc nhà hàng Midtown (\emph{The Palm}, \texttt{hybrid}). Do thiếu dữ liệu giờ mở cửa và ngữ cảnh nightlife buổi tối, hệ thống khó phân biệt chuyển tiếp sang bar đêm với ăn tối thông thường.
+  \end{alertblock}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 16: Web Prototype & Software Quality
+%---------------------------------------------------------
+\begin{frame}{Nguyên mẫu Web Prototype \& Kiểm thử Tự động}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.485\textwidth}
+      \begin{block}{FastAPI CPU & React + Leaflet Map}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.2em}
+          \item Phục vụ cả 8 mô hình (mặc định \texttt{ltr\_lgbm}) thuần CPU với độ trễ $<150\text{ ms}$.
+          \item Chế độ \textbf{Returning} (phát lại 20 hành trình test + đối chiếu đích thực tế) và \textbf{Cold-Start} (tìm kiếm kèm địa chỉ phụ, nút \texttt{Locate}, chọn điểm trực tiếp trên bản đồ qua \texttt{/pois/nearby}).
+          \item Popup \textbf{Scores} minh bạch 4 thành phần điểm và thanh trượt \textbf{MMR Diversity} ($\lambda \in [0, 0{,}8]$).
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.485\textwidth}
+      \begin{block}{Kiểm thử Tự động & Tái lập}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.2em}
+          \item Bộ kiểm thử \texttt{pytest} (\texttt{test\_api.py}, \texttt{test\_data\_integrity.py}, \texttt{test\_models.py}) đạt \textbf{100\% pass}.
+          \item Xác minh không rò rỉ ID, khớp chính xác \texttt{BallTree} với Haversine vét cạn, tương đương điểm sau \texttt{save}/\texttt{load}, kiểm tra hành vi MMR và ngưỡng độ trễ p95 $<150\text{ ms}$.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+% Slide 17: Summary & Future Work
+%---------------------------------------------------------
+\begin{frame}{Tổng kết và Hướng Phát triển}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.485\textwidth}
+      \begin{block}{Kết quả Đạt được}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.2em}
+          \item Xây dựng hệ thống hoàn chỉnh với 8 mô hình, nâng \texttt{NDCG@10} lên \textbf{0,1641} và \texttt{Recall@10} lên \textbf{0,2539} (gấp 992 lần ngẫu nhiên).
+          \item Chứng minh bằng kiểm định Bootstrap 95\% CI + Holm-Wilcoxon, ổn định 3 seed, Ablation và Inductive Cold-Item.
+          \item Hoàn thiện web demo trực quan + bộ kiểm thử tự động chặt chẽ.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.485\textwidth}
+      \begin{alertblock}{Hướng Cải tiến Tiếp theo}
+        \footnotesize
+        \begin{itemize}
+          \setlength\itemsep{0.2em}
+          \item Tích hợp trực tiếp bộ mã hóa Inductive cho các POI mới mở vào luồng API trực tuyến.
+          \item Bổ sung ngữ cảnh động thời gian thực (giờ mở cửa, thời tiết) để khắc phục lỗi phân loại hoạt động đêm.
+          \item Mở rộng từ dự đoán 1 bước sang tối ưu lịch trình nhiều chặng (Orienteering / TSP) cả ngày.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}

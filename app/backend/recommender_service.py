@@ -25,6 +25,7 @@ from src.models.cf_bpr import CFBPRRecommender
 from src.models.content_based import ContentBasedRecommender
 from src.models.hybrid import HybridRecommender, _minmax_norm
 from src.models.popularity import PopularityRecommender
+from src.models.reranker_ltr import FEATURE_NAMES, LightGBMReranker, _rank_inv
 from src.models.sequential import SequentialRecommender
 from src.models.sequential_cl import CL4SRecRecommender
 from src.utils.geo import haversine_km, query_radius_km
@@ -70,6 +71,12 @@ class RecommenderService:
         ]
 
         self.cat_counts = self._build_category_counts()
+        hybrid_model = HybridRecommender.load(
+            self.models_dir / "hybrid.pkl", ball_tree=self.ball_tree
+        )
+        ltr_model = LightGBMReranker.load(
+            self.models_dir / "ltr_lgbm.pkl", ball_tree=self.ball_tree
+        )
         self.models: dict[str, Any] = {
             "popularity": PopularityRecommender.load(self.models_dir / "popularity.pkl"),
             "cf_bpr": CFBPRRecommender.load(self.models_dir / "cf_bpr.pkl"),
@@ -80,9 +87,9 @@ class RecommenderService:
             "sequential_cl": CL4SRecRecommender.load(
                 self.models_dir / "sequential_cl.pt", device="cpu"
             ),
-            "hybrid": HybridRecommender.load(
-                self.models_dir / "hybrid.pkl", ball_tree=self.ball_tree
-            ),
+            "hybrid": hybrid_model,
+            "hybrid_rrf": hybrid_model,
+            "ltr_lgbm": ltr_model,
         }
         self.sample_trajectories = self._build_sample_trajectories(limit=20)
         if self.sample_trajectories:
@@ -91,7 +98,7 @@ class RecommenderService:
                 RecommendRequest(
                     user_id=first.user_id,
                     trajectory=[s.poi_id for s in first.stops],
-                    model="hybrid",
+                    model="ltr_lgbm",
                     top_k=5,
                 )
             )
@@ -245,7 +252,12 @@ class RecommenderService:
                 "cf": "High user-venue affinity",
                 "spatial": "Very close to current stop",
             }
-            parts.append(label_map[best_comp])
+            if model_name == "ltr_lgbm":
+                parts.append(f"Top 2-stage LambdaRank pick ({label_map[best_comp].lower()})")
+            elif model_name == "hybrid_rrf":
+                parts.append(f"RRF consensus ({label_map[best_comp].lower()})")
+            else:
+                parts.append(label_map[best_comp])
 
         return " | ".join(parts)
 
@@ -361,6 +373,57 @@ class RecommenderService:
                 + w["cf"] * s_cf_n
                 + w["spatial"] * s_spatial
             )
+        elif model_name == "hybrid_rrf":
+            def _rrf(arr: np.ndarray) -> np.ndarray:
+                ranks = np.empty(len(arr), dtype=np.float32)
+                order = np.argsort(-arr, kind="mergesort")
+                ranks[order] = np.arange(len(arr), dtype=np.float32)
+                return 1.0 / (21.0 + ranks)
+
+            w = hybrid_model.weights
+            scores = _minmax_norm(
+                w["sequential"] * _rrf(s_seq_raw)
+                + w["content"] * _rrf(s_content_raw)
+                + w["cf"] * _rrf(s_cf_raw)
+                + w["spatial"] * _rrf(s_spatial)
+            )
+        elif model_name == "ltr_lgbm":
+            ltr_model: LightGBMReranker = self.models["ltr_lgbm"]
+            s_seq_base = self.models["sequential"].score_candidates(query, cand_pois)
+            s_pop_raw = self.models["popularity"]._score_positions(anchor_lat, anchor_lon, cand_pos)
+            cand_cats = self.cat_indices[cand_pos]
+            trail_cats_idx = [int(c) for c in cat_seq_idx if int(c) >= 2]
+            last_cat = trail_cats_idx[-1] if trail_cats_idx else -1
+            same_last = (cand_cats == last_cat).astype(np.float32)
+            if trail_cats_idx:
+                cc: dict[int, int] = {}
+                for c in trail_cats_idx:
+                    cc[c] = cc.get(c, 0) + 1
+                t_len = float(len(trail_cats_idx))
+                cat_ratio = np.array([cc.get(int(c), 0) / t_len for c in cand_cats], dtype=np.float32)
+            else:
+                cat_ratio = np.zeros(len(cand_pos), dtype=np.float32)
+
+            feat = np.empty((len(cand_pos), len(FEATURE_NAMES)), dtype=np.float32)
+            feat[:, 0] = s_seq_base
+            feat[:, 1] = _rank_inv(s_seq_base)
+            feat[:, 2] = s_seq_raw
+            feat[:, 3] = _rank_inv(s_seq_raw)
+            feat[:, 4] = s_cf_raw
+            feat[:, 5] = _rank_inv(s_cf_raw)
+            feat[:, 6] = s_content_raw
+            feat[:, 7] = _rank_inv(s_content_raw)
+            feat[:, 8] = s_pop_raw
+            feat[:, 9] = dists.astype(np.float32)
+            feat[:, 10] = s_spatial
+            feat[:, 11] = np.log1p(self.pops[cand_pos]).astype(np.float32)
+            feat[:, 12] = same_last
+            feat[:, 13] = cat_ratio
+            feat[:, 14] = float(len(poi_seq_idx))
+            feat[:, 15] = 0.0 if is_cold_start else 1.0
+            feat[:, 16] = float(hour_sin)
+            feat[:, 17] = float(hour_cos)
+            scores = _minmax_norm(np.asarray(ltr_model.ranker.predict(feat), dtype=np.float32))
         elif model_name == "sequential_cl":
             scores = s_seq_n
         elif model_name == "cf_bpr":
@@ -369,8 +432,36 @@ class RecommenderService:
             scores = _minmax_norm(model.score_candidates(query, cand_pois))
 
         k_eff = min(req.top_k, len(scores))
-        top_rel = np.argpartition(-scores, k_eff - 1)[:k_eff]
-        top_rel = top_rel[np.argsort(-scores[top_rel])]
+        if req.diversity_lambda > 0.0 and k_eff > 1 and len(scores) > 1:
+            pool_k = min(50, len(scores))
+            pool_rel = np.argpartition(-scores, pool_k - 1)[:pool_k]
+            pool_rel = pool_rel[np.argsort(-scores[pool_rel])]
+            lam = float(req.diversity_lambda)
+            selected: list[int] = [int(pool_rel[0])]
+            remaining = [int(r) for r in pool_rel[1:]]
+            while len(selected) < k_eff and remaining:
+                best_r = remaining[0]
+                best_mmr = -1e9
+                for cand_r in remaining:
+                    p_c = int(cand_pos[cand_r])
+                    min_div = 1e9
+                    for sel_r in selected:
+                        p_s = int(cand_pos[sel_r])
+                        cat_diff = 1.0 if self.cat_indices[p_c] != self.cat_indices[p_s] else 0.0
+                        d_ij = float(haversine_km(self.lats[p_c], self.lons[p_c], self.lats[p_s], self.lons[p_s]))
+                        div = 0.6 * cat_diff + 0.4 * min(1.0, d_ij / 1.0)
+                        if div < min_div:
+                            min_div = div
+                    mmr_val = (1.0 - lam) * float(scores[cand_r]) + lam * min_div
+                    if mmr_val > best_mmr:
+                        best_mmr = mmr_val
+                        best_r = cand_r
+                selected.append(best_r)
+                remaining.remove(best_r)
+            top_rel = np.asarray(selected, dtype=np.int64)
+        else:
+            top_rel = np.argpartition(-scores, k_eff - 1)[:k_eff]
+            top_rel = top_rel[np.argsort(-scores[top_rel])]
 
         recs: list[POIRecommendation] = []
         for rank_idx, rel in enumerate(top_rel, start=1):

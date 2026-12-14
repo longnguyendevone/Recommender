@@ -138,16 +138,16 @@ Thay vì lấy mẫu 100 ứng viên (vốn dễ làm thổi phồng điểm s�
 - `GET /pois/nearby?lat=&lon=&radius_km=0.8&limit=8` -- Truy vấn `BallTree` tìm các POI thực tế gần tọa độ click trên bản đồ.
 - `GET /pois/categories` -- Trả về danh sách `569` danh mục kèm số lượng POI.
 - `GET /users/sample?limit=20` -- Trả về 20 hành trình thực tế ở Manhattan/NYC trong tập test kèm điểm ground-truth.
-- `POST /recommend` -- Lọc cứng theo bán kính `max_distance_km` và danh mục `categories`, đưa vào khung giờ `hour_of_day`, loại điểm vừa đứng khỏi kết quả kế tiếp, trả về điểm chi tiết và giải thích dễ đọc trong **`< 150 ms`** (nhờ warmup ngay khi khởi động trong `RecommenderService.__init__`).
+- `POST /recommend` -- Lọc cứng theo bán kính `max_distance_km`, danh mục `categories`, khung giờ `hour_of_day` và hệ số đa dạng `diversity_lambda` (MMR tham lam), phục vụ cả 8 mô hình (mặc định `ltr_lgbm`), trả về điểm chi tiết và giải thích dễ đọc trong **`< 150 ms`** trên CPU (nhờ warmup ngay khi khởi động trong `RecommenderService.__init__`).
 
 ### 6.3 Giao diện Web React + Leaflet (`app/frontend/`)
-- **Chế độ Returning Tourist:** Chọn nhanh 1 trong 20 hành trình tập test, bật/tắt điểm đích thực tế (ghim xanh lá `GT`) và đổi qua lại cả 6 mô hình trực tiếp.
+- **Chế độ Returning Tourist:** Chọn nhanh 1 trong 20 hành trình tập test, bật/tắt điểm đích thực tế (ghim xanh lá `GT`) và đổi qua lại cả 8 mô hình trực tiếp.
 - **Chế độ Cold-Start Tourist:** Xây dựng hành trình 1-5 điểm tại NYC theo 2 cách thuận tiện:
   - **Thanh tìm kiếm:** Hiển thị tên địa điểm, danh mục, **dòng địa chỉ nhỏ màu dịu (`address`)**, nút **`Locate`** (bay bản đồ tới xem trước vị trí) và nút **`+ Add`**.
   - **Chọn trực tiếp trên bản đồ (`Map Pick: ON`):** Click bất kỳ điểm nào ở NYC để liệt kê 6 địa điểm thực tế gần nhất kèm nút `Locate`, `+ Add` hoặc `Anchor Only`, cùng nút `+ Add as Next Stop` ngay trong popup của các điểm gợi ý.
 - **Bố cục gọn gàng, ít rối mắt:**
-  - Bộ chọn `Model` đặt cạnh nút `Recommend`.
-  - Mục **Filters & Constraints** (`Max Radius`, `Top-K`, `Time of Day`, `Category Filter`) có thể đóng/mở gọn gàng kèm thanh tóm tắt nhanh.
+  - Bộ chọn `Model` (mặc định `2-Stage LightGBM LambdaRank`) đặt cạnh nút `Recommend`.
+  - Mục **Filters & Constraints** (`Max Radius`, `Top-K`, `Time of Day`, `MMR Diversity`, `Category Filter`) có thể đóng/mở gọn gàng kèm thanh tóm tắt nhanh.
   - Thẻ gợi ý hiển thị gọn gàng với nút **`Scores`** mở hộp thoại popup chứa câu giải thích và 4 thanh điểm thành phần (`Sequential`, `Content`, `CF-BPR`, `Spatial`).
 
 ---
@@ -161,26 +161,26 @@ Thay vì lấy mẫu 100 ứng viên (vốn dễ làm thổi phồng điểm s�
   uv pip install --python .venv\Scripts\python.exe -r requirements.txt
   cd app\frontend && npm install
   ```
-- **Chạy lại quy trình dữ liệu & huấn luyện:**
+- **Chạy lại quy trình dữ liệu, huấn luyện & kiểm định thống kê:**
   - Tải & EDA: `.venv\Scripts\python.exe -m src.data.download_eda --config configs/data.yaml`
   - Tiền xử lý: `.venv\Scripts\python.exe -m src.data.preprocess --config configs/data.yaml`
   - Train tất cả: `.venv\Scripts\python.exe -m src.train --model all`
-  - Benchmark: `.venv\Scripts\python.exe -m src.evaluation.benchmark --split test`
+  - Thực nghiệm LTR, RRF, Ablation, 3-Seed & Cold-Item: `.venv\Scripts\python.exe -m src.evaluation.run_experiments`
+  - Kiểm định thống kê, Lát cắt & Beyond-Accuracy: `.venv\Scripts\python.exe -m src.evaluation.statistical_audit`
 - **Khởi chạy & Tắt Web Demo (từ `d:\Repo\Recommender`):**
   - Terminal 1 (Backend): `.venv\Scripts\python.exe -m uvicorn app.backend.main:app --host 127.0.0.1 --port 8000`
   - Terminal 2 (Frontend): `cd app\frontend && npm run dev` -> truy cập `http://127.0.0.1:5173`
   - Tắt server: nhấn `Ctrl + C` ở mỗi cửa sổ terminal (gõ `Y` nếu PowerShell hỏi).
 - **Kiểm thử & Đóng gói nộp bài:**
-  - Test API (`2/2 passed`, độ trễ `< 150 ms`): `.venv\Scripts\python.exe -m pytest tests/test_api.py -v`
-  - Build giao diện (`78 modules`): `cd app\frontend && npm run build`
+  - Bộ test đầy đủ (`14/14 passed` gồm API `< 150 ms`, toàn vẹn dữ liệu & chống rò rỉ, mô hình & ablation): `.venv\Scripts\python.exe -m pytest tests/ -v`
+  - Build giao diện: `cd app\frontend && npm run build`
   - Đóng gói mã nguồn: `.venv\Scripts\python.exe scripts/package_submission.py` -> xuất ra `artifacts/IT4613_NYC_POI_Recommender_Source.zip`
 
 ---
 
-## 8. Hạn chế Hiện tại, Khía cạnh Đạo đức & Hướng Phát triển
+## 8. Kết quả Mở rộng (Phase 8-10) & Hướng Phát triển
 
-1. **Xử lý địa điểm mới hoàn toàn (`8.89%` OOV trên test):** Các mô hình dùng ID embedding (`SASRec`, `BPR-MF`) chưa xếp hạng được những địa điểm không xuất hiện trong `train`. Hướng khắc phục là dùng bộ mã hóa văn bản/danh mục quy nạp (inductive item encoder) từ tên, danh mục và tọa độ của POI mới.
-2. **Thiếu ngữ cảnh động thời gian thực:** Bộ dữ liệu không có giờ mở cửa hiện hành, thời tiết hay mức độ đông đúc. Bổ sung API thời tiết và giờ hoạt động sẽ tránh gợi ý công viên lúc nửa đêm hoặc bến thuyền khi mưa bão.
-3. **Từ gợi ý 1 bước tiến tới lập lịch trình cả ngày:** Hiện tại hệ thống dự đoán $p_{t+1}$. Có thể mở rộng bằng bài toán định tuyến tối ưu có ràng buộc thời gian (Orienteering / TSP) trên đồ thị điểm số gợi ý để lập lịch trình nhiều chặng.
-4. **Hiệu chỉnh hợp nhất điểm (Rank Calibration):** Thay chuẩn hóa min-max theo truy vấn bằng Reciprocal Rank Fusion (RRF) hoặc mô hình Learning-to-Rank (LambdaMART) trên tập `validation` sẽ giúp giữ được độ chính xác `Recall@1` cao của `sequential` mà vẫn bảo toàn `Recall@10` vượt trội của `hybrid`.
-5. **Quyền riêng tư vị trí:** Trong triển khai thực tế, hệ thống cần ẩn danh hóa chuỗi di chuyển, không lưu tọa độ nhà riêng/nơi làm việc dài hạn và giữ lịch sử phiên Cold-Start mang tính tạm thời trên trình duyệt.
+1. **Bộ tái xếp hạng `ltr_lgbm` khắc phục triệt để điểm yếu `Recall@1`:** Sử dụng 18 đặc trưng sạch huấn luyện bằng `LGBMRanker` chỉ trên tập `validation`, đạt **`Recall@1 = 0,0881`**, **`Recall@10 = 0,2539`** (`0,2787` trên POI đã biết), **`NDCG@10 = 0,1641`** (`p_holm < 1e-100` so với `hybrid` `0,1006` và `SASRec` `0,0901`), độ đa dạng **`ILD@10 = 0,9343`**, ổn định cao qua 3 seed (`0,1638 +- 0,0013`).
+2. **Ablation `Hybrid` & `SASRec`:** Bỏ `content` khỏi `hybrid` giúp `NDCG@10` tăng nhẹ (`0,1006 -> 0,1043`), trong khi bỏ `sequential` (`0,0728`) hay `cf` (`0,0869`) giảm mạnh. Trong `SASRec`, đặc trưng danh mục + thời gian + bước nhảy không gian tăng `Recall@1` thêm `+35,6%`.
+3. **Lát cắt & Inductive Cold-Item:** Trên 4.608 POI chưa từng thấy (`1.636` truy vấn OOV), `spatial_only` đạt `Recall@10 = 0,2176` (gấp `89` lần ngẫu nhiên); trên chuỗi dài (`len >= 5`), `ltr_lgbm` đạt `NDCG@10 = 0,2031` (`Recall@10 = 0,3229`).
+4. **Hướng phát triển tiếp theo:** Đưa bộ mã hóa Inductive cho POI mới mở trực tiếp vào luồng serving, tích hợp giờ mở cửa/thời tiết thực tế và mở rộng sang định tuyến lịch trình nhiều chặng cả ngày.

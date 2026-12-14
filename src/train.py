@@ -11,6 +11,7 @@ from src.models.cf_bpr import CFBPRRecommender
 from src.models.content_based import ContentBasedRecommender
 from src.models.hybrid import HybridRecommender
 from src.models.popularity import PopularityRecommender
+from src.models.reranker_ltr import LightGBMReranker
 from src.models.sequential import SequentialRecommender
 from src.models.sequential_cl import CL4SRecRecommender
 from src.utils.io import load_json, load_parquet, load_yaml, save_json
@@ -23,6 +24,7 @@ DEFAULT_CONFIGS = {
     "sequential": "configs/sequential.yaml",
     "sequential_cl": "configs/sequential.yaml",
     "hybrid": "configs/hybrid.yaml",
+    "ltr_lgbm": "configs/hybrid.yaml",
 }
 
 
@@ -96,6 +98,13 @@ def train_model(model_name: str, config_path: str | None = None) -> dict[str, An
             weights=cfg.get("weights"),
         )
         ckpt_path = artifacts_dir / "hybrid.pkl"
+    elif model_name == "ltr_lgbm":
+        model = LightGBMReranker(
+            candidate_radius_km=cfg.get("candidate_radius_km", 15.0),
+            spatial_sigma_km=cfg.get("spatial_sigma_km", 2.0),
+            seed=int(cfg.get("seed", 42)),
+        )
+        ckpt_path = artifacts_dir / "ltr_lgbm.pkl"
     else:
         raise ValueError(f"Unknown model name: {model_name}")
 
@@ -113,13 +122,30 @@ def main() -> None:
         "--model",
         type=str,
         required=True,
-        choices=["popularity", "cf_bpr", "content_based", "sequential", "sequential_cl", "hybrid", "all"],
+        choices=[
+            "popularity",
+            "cf_bpr",
+            "content_based",
+            "sequential",
+            "sequential_cl",
+            "hybrid",
+            "ltr_lgbm",
+            "all",
+        ],
     )
     parser.add_argument("--config", type=str, default=None)
     args = parser.parse_args()
 
     if args.model == "all":
-        order = ["popularity", "cf_bpr", "content_based", "sequential", "sequential_cl", "hybrid"]
+        order = [
+            "popularity",
+            "cf_bpr",
+            "content_based",
+            "sequential",
+            "sequential_cl",
+            "hybrid",
+            "ltr_lgbm",
+        ]
         for m in order:
             train_model(m, args.config)
     else:

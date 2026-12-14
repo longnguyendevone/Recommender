@@ -27,10 +27,11 @@ export default function App() {
 
   const [topCategories, setTopCategories] = useState([]);
   const [selectedCategories, setSelectedCategories] = useState([]);
-  const [model, setModel] = useState("hybrid");
+  const [model, setModel] = useState("ltr_lgbm");
   const [maxDistanceKm, setMaxDistanceKm] = useState(5.0);
   const [hourOfDay, setHourOfDay] = useState(14);
   const [topK, setTopK] = useState(10);
+  const [diversityLambda, setDiversityLambda] = useState(0.0);
 
   const [recommendations, setRecommendations] = useState([]);
   const [responseMeta, setResponseMeta] = useState(null);
@@ -97,6 +98,7 @@ export default function App() {
         categories: selectedCategories,
         model,
         top_k: topK,
+        diversity_lambda: diversityLambda,
       };
       const res = await postRecommend(payload);
       setRecommendations(res.recommendations);
@@ -120,6 +122,7 @@ export default function App() {
     selectedCategories,
     model,
     topK,
+    diversityLambda,
   ]);
 
   useEffect(() => {
@@ -134,6 +137,7 @@ export default function App() {
     topK,
     selectedCategories,
     hourOfDay,
+    diversityLambda,
     runRecommend,
   ]);
 
@@ -233,6 +237,8 @@ export default function App() {
           onToggleCategory={handleToggleCategory}
           topK={topK}
           onTopKChange={setTopK}
+          diversityLambda={diversityLambda}
+          onDiversityChange={setDiversityLambda}
           onRunRecommend={runRecommend}
           loading={loading}
         />

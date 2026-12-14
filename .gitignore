@@ -4,11 +4,13 @@ artifacts/*.pt
 artifacts/*.pth
 artifacts/*.pkl
 artifacts/models/
+artifacts/eval_preds/
 __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
 app/frontend/node_modules/
 app/frontend/dist/
+OneDrive*/
 .DS_Store
 Thumbs.db

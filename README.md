@@ -19,15 +19,15 @@ Recommender/
 |   +-- utils/                   # seed.py, geo.py (Haversine + BallTree), io.py
 |   +-- data/                    # download_eda.py, preprocess.py, dataset.py
 |   +-- models/                  # base.py, popularity.py, cf_bpr.py, content_based.py,
-|   |                            # sequential.py, sequential_cl.py, hybrid.py
-|   +-- evaluation/              # metrics.py, benchmark.py
+|   |                            # sequential.py, sequential_cl.py, hybrid.py, reranker_ltr.py
+|   +-- evaluation/              # metrics.py, benchmark.py, run_experiments.py, statistical_audit.py
 |   \-- train.py                 # Unified training CLI
 +-- app/
 |   +-- backend/                 # FastAPI CPU inference API (main.py, schemas.py, recommender_service.py)
 |   \-- frontend/                # Vite + React + Leaflet interactive NYC map UI
-+-- docs/                        # architecture.mmd, report_template.tex, DEMO_SCRIPT.md
++-- docs/                        # Report, 4:3 slides, EN/VI docs, demo script, architecture.mmd
 +-- scripts/                     # package_submission.py
-+-- tests/                       # test_api.py
++-- tests/                       # test_api.py, test_data_integrity.py, test_models.py
 +-- requirements.txt
 \-- README.md
 ```
@@ -69,7 +69,7 @@ npm install
    ```powershell
    .venv\Scripts\python.exe -m src.data.preprocess --config configs/data.yaml
    ```
-3. **Train All 6 Models (CPU Baselines + CUDA Sequential/CL4SRec + CPU Hybrid)**
+3. **Train All Models (CPU Baselines + CUDA Sequential/CL4SRec + CPU Hybrid & LambdaRank)**
    ```powershell
    .venv\Scripts\python.exe -m src.train --model all
    ```
@@ -81,15 +81,17 @@ npm install
    .venv\Scripts\python.exe -m src.train --model sequential --config configs/sequential.yaml
    .venv\Scripts\python.exe -m src.train --model sequential_cl --config configs/sequential.yaml
    .venv\Scripts\python.exe -m src.train --model hybrid --config configs/hybrid.yaml
+   .venv\Scripts\python.exe -m src.train --model ltr_lgbm --config configs/hybrid.yaml
    ```
-4. **Run Offline Test Benchmark (18,409 Trajectories, Full-Ranking over 39,113 POIs)**
+4. **Run Offline Test Benchmark & Statistical Audit (18,409 Trails, Full-Ranking over 39,113 POIs)**
    ```powershell
-   .venv\Scripts\python.exe -m src.evaluation.benchmark --split test
+   .venv\Scripts\python.exe -m src.evaluation.run_experiments
+   .venv\Scripts\python.exe -m src.evaluation.statistical_audit
    ```
 
 ---
 
-## 4. Offline Test Benchmark Results
+## 4. Offline Test Benchmark Results (8 Models)
 
 | Model | Recall@1 | Recall@5 | Recall@10 | NDCG@5 | NDCG@10 | MRR@10 | Coverage@10 | in_vocab Recall@10 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -99,6 +101,8 @@ npm install
 | `sequential` | 0.0259 | 0.1225 | 0.1626 | 0.0771 | 0.0901 | 0.0674 | 0.3616 | 0.1785 |
 | `sequential_cl` | 0.0253 | 0.1225 | 0.1600 | 0.0768 | 0.0890 | 0.0666 | 0.3537 | 0.1756 |
 | `hybrid` | 0.0121 | 0.1467 | 0.1989 | 0.0836 | 0.1006 | 0.0697 | 0.4297 | 0.2183 |
+| `hybrid_rrf` | 0.0148 | 0.1334 | 0.1740 | 0.0781 | 0.0913 | 0.0652 | 0.3729 | 0.1910 |
+| `ltr_lgbm` | 0.0881 | 0.2022 | 0.2539 | 0.1473 | 0.1641 | 0.1361 | 0.4520 | 0.2787 |
 
 ---
 
@@ -119,9 +123,9 @@ npm install
 
 ## 6. Verification & Packaging
 
-- **Run API Unit & Latency Tests:**
+- **Run Full Test Suite (API Latency, Data Integrity, Models):**
   ```powershell
-  .venv\Scripts\python.exe -m pytest tests/test_api.py -v
+  .venv\Scripts\python.exe -m pytest tests/ -v
   ```
 - **Build Production Frontend Bundle:**
   ```powershell
@@ -139,5 +143,6 @@ npm install
 - **English Technical Documentation:** [docs/PROJECT_DOCUMENTATION_EN.md](docs/PROJECT_DOCUMENTATION_EN.md)
 - **Vietnamese Technical Documentation:** [docs/PROJECT_DOCUMENTATION_VI.md](docs/PROJECT_DOCUMENTATION_VI.md)
 - **15-Minute Presentation & Live Demo Script:** [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)
+- **Vietnamese Evaluation Milestone Presentation (LaTeX Beamer):** [docs/presentation_milestone_vi.tex](docs/presentation_milestone_vi.tex)
 - **LaTeX Academic Report Template:** [docs/report_template.tex](docs/report_template.tex)
 - **Architecture Diagram (Mermaid):** [docs/architecture.mmd](docs/architecture.mmd)

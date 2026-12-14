@@ -13,8 +13,9 @@ class RecommendRequest(BaseModel):
     hour_of_day: int | None = Field(default=None, ge=0, le=23)
     max_distance_km: float = Field(default=5.0, gt=0.0, le=50.0)
     categories: list[str] = Field(default_factory=list)
-    model: str = Field(default="hybrid")
+    model: str = Field(default="ltr_lgbm")
     top_k: int = Field(default=10, ge=1, le=30)
+    diversity_lambda: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
 class ScoreBreakdown(BaseModel):
