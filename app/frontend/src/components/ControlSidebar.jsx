@@ -2,11 +2,15 @@ import React, { useEffect, useState } from "react";
 import { searchPois } from "../api/client";
 
 const MODEL_OPTIONS = [
-  { value: "ltr_lgbm", label: "2-Stage LightGBM LambdaRank (Best)" },
-  { value: "hybrid", label: "Context-Aware Hybrid (Weighted)" },
+  { value: "ltr_lgbm", label: "2-Stage LightGBM v2 + TreeSHAP (Best)" },
+  { value: "coserec", label: "CoSeRec v2 (Length-Adaptive CL)" },
+  { value: "st_sasrec_plus", label: "STSASRec+ v2 (TiSASRec + ROTAN + gBCE)" },
+  { value: "transition_graph", label: "Trajectory Transition Graph + PIF" },
+  { value: "lightgcl", label: "LightGCL (SVD Graph Contrastive)" },
+  { value: "hybrid", label: "Context-Aware Hybrid (Weighted v1)" },
   { value: "hybrid_rrf", label: "Hybrid Reciprocal Rank Fusion (RRF)" },
-  { value: "sequential_cl", label: "Sequential + Contrastive (CL4SRec)" },
-  { value: "sequential", label: "Spatial-Temporal SASRec" },
+  { value: "sequential_cl", label: "Sequential + Contrastive (CL4SRec v1)" },
+  { value: "sequential", label: "Spatial-Temporal SASRec (v1)" },
   { value: "content_based", label: "Content-Based (TF-IDF + Spatial)" },
   { value: "cf_bpr", label: "Collaborative Filtering (BPR-MF)" },
   { value: "popularity", label: "Local & Global Popularity" },

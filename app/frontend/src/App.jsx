@@ -32,6 +32,8 @@ export default function App() {
   const [hourOfDay, setHourOfDay] = useState(14);
   const [topK, setTopK] = useState(10);
   const [diversityLambda, setDiversityLambda] = useState(0.0);
+  const [critique, setCritique] = useState(null);
+  const [excludedPoiIds, setExcludedPoiIds] = useState([]);
 
   const [recommendations, setRecommendations] = useState([]);
   const [responseMeta, setResponseMeta] = useState(null);
@@ -99,6 +101,10 @@ export default function App() {
         model,
         top_k: topK,
         diversity_lambda: diversityLambda,
+        critique_type: critique ? critique.type : null,
+        critique_poi_id: critique ? critique.poiId : null,
+        excluded_poi_ids: excludedPoiIds,
+        allow_relaxation: true,
       };
       const res = await postRecommend(payload);
       setRecommendations(res.recommendations);
@@ -106,6 +112,9 @@ export default function App() {
         model_used: res.model_used,
         inference_time_ms: res.inference_time_ms,
         is_cold_start: res.is_cold_start,
+        routing_mode: res.routing_mode,
+        constraint_relaxed: res.constraint_relaxed,
+        repair_proposal: res.repair_proposal,
       });
     } catch (err) {
       setErrorMsg(err.message);
@@ -123,6 +132,8 @@ export default function App() {
     model,
     topK,
     diversityLambda,
+    critique,
+    excludedPoiIds,
   ]);
 
   useEffect(() => {
@@ -138,6 +149,8 @@ export default function App() {
     selectedCategories,
     hourOfDay,
     diversityLambda,
+    critique,
+    excludedPoiIds,
     runRecommend,
   ]);
 
@@ -157,6 +170,19 @@ export default function App() {
 
   const handleRemoveCustomStop = (idx) => {
     setCustomStops((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleApplyCritique = (type, rec) => {
+    setCritique({ type, poiId: rec.poi_id, poiName: rec.name });
+  };
+
+  const handleDismissRec = (poiId) => {
+    setExcludedPoiIds((prev) => (prev.includes(poiId) ? prev : [...prev, poiId]));
+  };
+
+  const handleResetCritiques = () => {
+    setCritique(null);
+    setExcludedPoiIds([]);
   };
 
   const handleMapClick = async (coords) => {
@@ -185,6 +211,8 @@ export default function App() {
             setPreviewPoi(null);
             setClickedPoint(null);
             setNearbyPois([]);
+            setCritique(null);
+            setExcludedPoiIds([]);
           }}
           samples={samples}
           selectedSampleId={selectedSampleId}
@@ -192,6 +220,8 @@ export default function App() {
             setSelectedSampleId(id);
             setSelectedRec(null);
             setPreviewPoi(null);
+            setCritique(null);
+            setExcludedPoiIds([]);
           }}
           showGroundTruth={showGroundTruth}
           onToggleGroundTruth={setShowGroundTruth}
@@ -253,6 +283,11 @@ export default function App() {
             setPreviewPoi(null);
             setSelectedRec(rec);
           }}
+          critique={critique}
+          excludedCount={excludedPoiIds.length}
+          onApplyCritique={handleApplyCritique}
+          onDismissRec={handleDismissRec}
+          onResetCritiques={handleResetCritiques}
         />
       </aside>
 

@@ -1,5 +1,5 @@
 .venv/
-data/
+/data/
 artifacts/*.pt
 artifacts/*.pth
 artifacts/*.pkl

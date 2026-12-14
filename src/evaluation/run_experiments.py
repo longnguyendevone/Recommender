@@ -16,11 +16,15 @@ from src.data.preprocess import _impute_missing
 from src.evaluation.metrics import compute_ranking_metrics
 from src.models.cf_bpr import CFBPRRecommender
 from src.models.content_based import ContentBasedRecommender
+from src.models.coserec import CoSeRecRecommender
 from src.models.hybrid import HybridRecommender
+from src.models.lightgcl import LightGCLRecommender
 from src.models.popularity import PopularityRecommender
 from src.models.reranker_ltr import LightGBMReranker
 from src.models.sequential import SequentialRecommender
 from src.models.sequential_cl import CL4SRecRecommender
+from src.models.st_sasrec_plus import STSASRecPlusRecommender
+from src.models.transition_graph import TransitionGraphRecommender
 from src.utils.geo import build_ball_tree, haversine_km
 from src.utils.io import ensure_dir, load_json, load_parquet, load_yaml, save_json
 from src.utils.seed import set_seed
@@ -68,6 +72,7 @@ def _run_inductive_cold_item(
     raw_dir: Path,
     processed_dir: Path,
     content_model: ContentBasedRecommender,
+    st_plus_model: STSASRecPlusRecommender | None,
     test_queries: list[dict[str, Any]],
     test_seq_df: pd.DataFrame,
     out_path: Path,
@@ -75,6 +80,7 @@ def _run_inductive_cold_item(
     """Evaluate metadata-only inductive ranking over the 4,608 unseen test POIs."""
     mappings = load_json(processed_dir / "mappings.json")
     train_poi_ids = {int(k) for k in mappings["poi2idx"].keys()}
+    cat2idx = {str(k): int(v) for k, v in mappings.get("cat2idx", {}).items()}
     train_checkins = load_parquet(processed_dir / "train_checkins.parquet")
     cat_prior_counts = train_checkins["venue_category"].astype(str).value_counts()
     max_cat_log = float(np.log1p(cat_prior_counts.max()))
@@ -98,7 +104,6 @@ def _run_inductive_cold_item(
         dtype=np.int64,
     )
     if len(cold_targets) == 0:
-        # Recover exact unseen target venue_id from raw test checkins aligned by trail_id & timestamp.
         raw_test_sorted = raw_test.copy()
         raw_test_sorted["dt"] = pd.to_datetime(raw_test_sorted["timestamp"])
         raw_test_sorted = raw_test_sorted.sort_values(["trail_id", "dt"], kind="mergesort")
@@ -120,6 +125,9 @@ def _run_inductive_cold_item(
         [np.log1p(cat_prior_counts.get(str(c), 0)) / max(max_cat_log, 1e-9) for c in unseen_meta["venue_category"]],
         dtype=np.float32,
     )
+    unseen_cat_idx = np.array(
+        [cat2idx.get(str(c), 1) for c in unseen_meta["venue_category"]], dtype=np.int64
+    )
 
     n_cold = len(cold_indices)
     n_unseen = len(unseen_meta)
@@ -132,6 +140,15 @@ def _run_inductive_cold_item(
         "local_cat_pop": np.empty((n_cold, 10), dtype=np.int64),
         "inductive_content_spatial": np.empty((n_cold, 10), dtype=np.int64),
     }
+
+    st_cold_scores: np.ndarray | None = None
+    if st_plus_model is not None:
+        cold_queries = [test_queries[q_idx] for q_idx in cold_indices]
+        q_vecs = st_plus_model.encode_queries_batch(cold_queries, batch_size=256)
+        cold_item_vecs = st_plus_model.encode_cold_items(unseen_cat_idx, unseen_coords)
+        st_cold_scores = q_vecs @ cold_item_vecs.T
+        preds_map["st_sasrec_plus_inductive"] = np.empty((n_cold, 10), dtype=np.int64)
+        preds_map["st_plus_inductive_spatial"] = np.empty((n_cold, 10), dtype=np.int64)
 
     for pos_i, q_idx in enumerate(cold_indices):
         q = test_queries[q_idx]
@@ -150,12 +167,19 @@ def _run_inductive_cold_item(
         s_cat_pop = (0.3 * unseen_cat_prior + 0.7 * s_spatial).astype(np.float32)
         s_comb = (0.5 * s_content + 0.5 * s_spatial).astype(np.float32)
 
-        for name, score in [
+        pairs_to_rank: list[tuple[str, np.ndarray]] = [
             ("spatial_only", s_spatial),
             ("content_only", s_content),
             ("local_cat_pop", s_cat_pop),
             ("inductive_content_spatial", s_comb),
-        ]:
+        ]
+        if st_cold_scores is not None:
+            raw_st = st_cold_scores[pos_i]
+            s_st_n = 1.0 / (1.0 + np.exp(-np.clip(raw_st, -15.0, 15.0)))
+            pairs_to_rank.append(("st_sasrec_plus_inductive", raw_st))
+            pairs_to_rank.append(("st_plus_inductive_spatial", 0.35 * s_st_n + 0.65 * s_spatial))
+
+        for name, score in pairs_to_rank:
             top_rel = np.argpartition(-score, 9)[:10]
             top_rel = top_rel[np.argsort(-score[top_rel])]
             preds_map[name][pos_i] = top_rel
@@ -219,24 +243,29 @@ def run_all_experiments(force: bool = False) -> None:
         "num_cats": mappings["num_cats"],
     }
 
-    # 1. Cache test predictions for existing 6 models.
-    print("\n=== Step 1: Caching Test Predictions for Existing 6 Models ===")
+    # 1. Cache test predictions for existing 6 + new 4 models.
+    print("\n=== Step 1: Caching Test Predictions (10 Retrieval/Hybrid Models) ===")
     existing_loaders = [
         ("popularity", lambda: PopularityRecommender.load(models_dir / "popularity.pkl")),
         ("cf_bpr", lambda: CFBPRRecommender.load(models_dir / "cf_bpr.pkl")),
         ("content_based", lambda: ContentBasedRecommender.load(models_dir / "content_based.pkl")),
+        ("transition_graph", lambda: TransitionGraphRecommender.load(models_dir / "transition_graph.pkl", ball_tree=ball_tree)),
+        ("lightgcl", lambda: LightGCLRecommender.load(models_dir / "lightgcl.pt", device="cpu")),
         ("sequential", lambda: SequentialRecommender.load(models_dir / "sequential.pt", device="cpu")),
         ("sequential_cl", lambda: CL4SRecRecommender.load(models_dir / "sequential_cl.pt", device="cpu")),
+        ("st_sasrec_plus", lambda: STSASRecPlusRecommender.load(models_dir / "st_sasrec_plus.pt", device="cpu")),
+        ("coserec", lambda: CoSeRecRecommender.load(models_dir / "coserec.pt", device="cpu")),
         ("hybrid", lambda: HybridRecommender.load(models_dir / "hybrid.pkl", ball_tree=ball_tree)),
     ]
     stage2_rows: list[dict[str, Any]] = []
     for key, loader_fn in existing_loaders:
+        force_this = force or (key in {"transition_graph", "lightgcl", "st_sasrec_plus", "coserec"})
         m_obj = loader_fn()
         _, m_res, ev_s = _eval_and_cache(
-            key, m_obj, test_queries, test_targets, num_catalog, preds_dir, force=force
+            key, m_obj, test_queries, test_targets, num_catalog, preds_dir, force=force_this
         )
-        print(f"  {key:15s} | R@1={m_res['Recall@1']:.4f} | R@10={m_res['Recall@10']:.4f} | NDCG@10={m_res['NDCG@10']:.4f}")
-        if key in {"sequential", "sequential_cl", "hybrid"}:
+        print(f"  {key:16s} | R@1={m_res['Recall@1']:.4f} | R@10={m_res['Recall@10']:.4f} | NDCG@10={m_res['NDCG@10']:.4f}")
+        if key in {"transition_graph", "lightgcl", "sequential", "sequential_cl", "st_sasrec_plus", "coserec", "hybrid"}:
             stage2_rows.append(_row_from_metrics(key, m_res, {"eval_time_s": ev_s}))
 
     # 2. Hybrid RRF + Hybrid component ablations.
@@ -291,7 +320,7 @@ def run_all_experiments(force: bool = False) -> None:
     print("  LTR seed=42 fit summary:", ltr_summary)
 
     _, ltr_m, ltr_ev_s = _eval_and_cache(
-        "ltr_lgbm", ltr_model, test_queries, test_targets, num_catalog, preds_dir, force=force
+        "ltr_lgbm", ltr_model, test_queries, test_targets, num_catalog, preds_dir, force=True
     )
     print(f"  ltr_lgbm        | R@1={ltr_m['Recall@1']:.4f} | R@10={ltr_m['Recall@10']:.4f} | NDCG@10={ltr_m['NDCG@10']:.4f} | MRR@10={ltr_m['MRR@10']:.4f}")
     stage2_rows.append(_row_from_metrics("ltr_lgbm", ltr_m, {"eval_time_s": ltr_ev_s}))
@@ -381,14 +410,17 @@ def run_all_experiments(force: bool = False) -> None:
 
         # LTR LightGBM
         ltr_s_ckpt = models_dir / ("ltr_lgbm.pkl" if seed == 42 else f"exp_ltr_seed{seed}.pkl")
-        if ltr_s_ckpt.exists() and (not force or seed == 42):
+        need_fit_ltr = force or (not ltr_s_ckpt.exists())
+        if not need_fit_ltr:
             ltr_s = LightGBMReranker.load(ltr_s_ckpt, ball_tree=ball_tree)
-        else:
+            if len(ltr_s.feature_importances) < 25:
+                need_fit_ltr = True
+        if need_fit_ltr:
             ltr_s = LightGBMReranker(seed=seed)
             ltr_s.fit(train_bundle, val_queries=val_queries)
             ltr_s.save(ltr_s_ckpt)
         _, ltr_res, _ = _eval_and_cache(
-            f"ltr_lgbm_s{seed}", ltr_s, test_queries, test_targets, num_catalog, preds_dir, force=force
+            f"ltr_lgbm_s{seed}", ltr_s, test_queries, test_targets, num_catalog, preds_dir, force=(force or need_fit_ltr or seed == 42)
         )
         ms_rows.append(_row_from_metrics("ltr_lgbm", ltr_res, {"seed": seed}))
 
@@ -410,8 +442,9 @@ def run_all_experiments(force: bool = False) -> None:
     # 6. Inductive Cold-Item Evaluation (8.89% unseen test POIs).
     print("\n=== Step 6: Inductive Cold-Item Evaluation ===")
     content_m = ContentBasedRecommender.load(models_dir / "content_based.pkl")
+    st_plus_m = STSASRecPlusRecommender.load(models_dir / "st_sasrec_plus.pt", device="cpu")
     cold_df = _run_inductive_cold_item(
-        raw_dir, proc_dir, content_m, test_queries, test_seq_df, exp_dir / "cold_item_results.csv"
+        raw_dir, proc_dir, content_m, st_plus_m, test_queries, test_seq_df, exp_dir / "cold_item_results.csv"
     )
     print(cold_df.to_string(index=False))
 

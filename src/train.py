@@ -9,11 +9,15 @@ from typing import Any
 
 from src.models.cf_bpr import CFBPRRecommender
 from src.models.content_based import ContentBasedRecommender
+from src.models.coserec import CoSeRecRecommender
 from src.models.hybrid import HybridRecommender
+from src.models.lightgcl import LightGCLRecommender
 from src.models.popularity import PopularityRecommender
 from src.models.reranker_ltr import LightGBMReranker
 from src.models.sequential import SequentialRecommender
 from src.models.sequential_cl import CL4SRecRecommender
+from src.models.st_sasrec_plus import STSASRecPlusRecommender
+from src.models.transition_graph import TransitionGraphRecommender
 from src.utils.io import load_json, load_parquet, load_yaml, save_json
 from src.utils.seed import set_seed
 
@@ -21,8 +25,12 @@ DEFAULT_CONFIGS = {
     "popularity": "configs/baselines.yaml",
     "cf_bpr": "configs/baselines.yaml",
     "content_based": "configs/baselines.yaml",
+    "transition_graph": "configs/baselines.yaml",
+    "lightgcl": "configs/baselines.yaml",
     "sequential": "configs/sequential.yaml",
     "sequential_cl": "configs/sequential.yaml",
+    "st_sasrec_plus": "configs/sequential.yaml",
+    "coserec": "configs/sequential.yaml",
     "hybrid": "configs/hybrid.yaml",
     "ltr_lgbm": "configs/hybrid.yaml",
 }
@@ -66,6 +74,12 @@ def train_model(model_name: str, config_path: str | None = None) -> dict[str, An
     elif model_name == "content_based":
         model = ContentBasedRecommender(**cfg["content_based"])
         ckpt_path = artifacts_dir / "content_based.pkl"
+    elif model_name == "transition_graph":
+        model = TransitionGraphRecommender(**cfg["transition_graph"])
+        ckpt_path = artifacts_dir / "transition_graph.pkl"
+    elif model_name == "lightgcl":
+        model = LightGCLRecommender(**cfg["lightgcl"], seed=int(cfg.get("seed", 42)))
+        ckpt_path = artifacts_dir / "lightgcl.pt"
     elif model_name == "sequential":
         model = SequentialRecommender(
             **cfg["model"],
@@ -89,6 +103,33 @@ def train_model(model_name: str, config_path: str | None = None) -> dict[str, An
             seed=int(cfg.get("seed", 42)),
         )
         ckpt_path = artifacts_dir / "sequential_cl.pt"
+    elif model_name == "st_sasrec_plus":
+        train_kw = {**cfg["train"], "lr": 0.0015}
+        model = STSASRecPlusRecommender(
+            **cfg["st_plus"],
+            **cfg["model"],
+            **train_kw,
+            device=cfg.get("device", "cuda"),
+            use_amp=cfg.get("use_amp", True),
+            batch_size=256,
+            grad_accum_steps=1,
+            seed=int(cfg.get("seed", 42)),
+        )
+        ckpt_path = artifacts_dir / "st_sasrec_plus.pt"
+    elif model_name == "coserec":
+        train_kw = {**cfg["train"], "lr": 0.0015}
+        model = CoSeRecRecommender(
+            **cfg["coserec"],
+            **cfg["st_plus"],
+            **cfg["model"],
+            **train_kw,
+            device=cfg.get("device", "cuda"),
+            use_amp=cfg.get("use_amp", True),
+            batch_size=256,
+            grad_accum_steps=1,
+            seed=int(cfg.get("seed", 42)),
+        )
+        ckpt_path = artifacts_dir / "coserec.pt"
     elif model_name == "hybrid":
         model = HybridRecommender(
             candidate_radius_km=cfg.get("candidate_radius_km", 15.0),
@@ -126,8 +167,12 @@ def main() -> None:
             "popularity",
             "cf_bpr",
             "content_based",
+            "transition_graph",
+            "lightgcl",
             "sequential",
             "sequential_cl",
+            "st_sasrec_plus",
+            "coserec",
             "hybrid",
             "ltr_lgbm",
             "all",
@@ -141,8 +186,12 @@ def main() -> None:
             "popularity",
             "cf_bpr",
             "content_based",
+            "transition_graph",
+            "lightgcl",
             "sequential",
             "sequential_cl",
+            "st_sasrec_plus",
+            "coserec",
             "hybrid",
             "ltr_lgbm",
         ]

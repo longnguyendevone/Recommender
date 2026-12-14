@@ -16,6 +16,10 @@ class RecommendRequest(BaseModel):
     model: str = Field(default="ltr_lgbm")
     top_k: int = Field(default=10, ge=1, le=30)
     diversity_lambda: float = Field(default=0.0, ge=0.0, le=1.0)
+    critique_type: str | None = None
+    critique_poi_id: int | None = None
+    excluded_poi_ids: list[int] = Field(default_factory=list)
+    allow_relaxation: bool = True
 
 
 class ScoreBreakdown(BaseModel):
@@ -23,6 +27,12 @@ class ScoreBreakdown(BaseModel):
     content: float
     cf: float
     spatial: float
+
+
+class ExplanationFactor(BaseModel):
+    feature: str
+    label: str
+    contribution: float
 
 
 class POIRecommendation(BaseModel):
@@ -36,12 +46,16 @@ class POIRecommendation(BaseModel):
     total_score: float
     score_breakdown: ScoreBreakdown
     explanation: str
+    top_factors: list[ExplanationFactor] = Field(default_factory=list)
 
 
 class RecommendResponse(BaseModel):
     model_used: str
     inference_time_ms: float
     is_cold_start: bool
+    routing_mode: str = "direct_model"
+    constraint_relaxed: bool = False
+    repair_proposal: str | None = None
     recommendations: list[POIRecommendation]
 
 

@@ -9,9 +9,13 @@ from src.data.dataset import NextPOIDataset
 from src.evaluation.metrics import compute_ranking_metrics
 from src.models.cf_bpr import CFBPRRecommender
 from src.models.content_based import ContentBasedRecommender
+from src.models.coserec import CoSeRecRecommender
+from src.models.lightgcl import LightGCLRecommender
 from src.models.popularity import PopularityRecommender
 from src.models.reranker_ltr import LightGBMReranker
 from src.models.sequential import SequentialRecommender, SpatialTemporalSASRec
+from src.models.st_sasrec_plus import STSASRecPlusRecommender
+from src.models.transition_graph import TransitionGraphRecommender
 from src.utils.io import load_json
 
 
@@ -101,13 +105,42 @@ def test_checkpoints_load_and_score_cold_start_and_empty_seq() -> None:
         (PopularityRecommender, "artifacts/models/popularity.pkl"),
         (CFBPRRecommender, "artifacts/models/cf_bpr.pkl"),
         (ContentBasedRecommender, "artifacts/models/content_based.pkl"),
+        (TransitionGraphRecommender, "artifacts/models/transition_graph.pkl"),
+        (LightGCLRecommender, "artifacts/models/lightgcl.pt"),
         (SequentialRecommender, "artifacts/models/sequential.pt"),
+        (STSASRecPlusRecommender, "artifacts/models/st_sasrec_plus.pt"),
+        (CoSeRecRecommender, "artifacts/models/coserec.pt"),
         (LightGBMReranker, "artifacts/models/ltr_lgbm.pkl"),
     ]:
         model = cls.load(path)
         scores = model.score_candidates(cold_query, cand)
         assert scores.shape == (5,)
         assert np.isfinite(scores).all()
+
+
+def test_st_plus_inductive_cold_and_ltr_treesap() -> None:
+    st_plus = STSASRecPlusRecommender.load("artifacts/models/st_sasrec_plus.pt", device="cpu")
+    cold_vecs = st_plus.encode_cold_items(
+        np.array([2, 3, 4], dtype=np.int64),
+        np.array([[40.758, -73.985], [40.730, -73.995], [40.710, -74.005]], dtype=np.float64),
+    )
+    assert cold_vecs.shape == (3, st_plus.embed_dim)
+    assert np.isfinite(cold_vecs).all()
+
+    ltr = LightGBMReranker.load("artifacts/models/ltr_lgbm.pkl")
+    q = {
+        "user_idx": 2,
+        "poi_seq": [2, 10, 25],
+        "cat_seq": [2, 5, 8],
+        "last_lat": 40.7580,
+        "last_lon": -73.9855,
+        "hour_sin": 0.5,
+        "hour_cos": 0.866,
+    }
+    recs = ltr.recommend_with_breakdown(q, k=5)
+    assert len(recs) > 0
+    assert "top_factors" in recs[0]
+    assert len(recs[0]["top_factors"]) == 3
 
 
 def test_save_load_equivalence_for_sequential_and_ltr(tmp_path) -> None:

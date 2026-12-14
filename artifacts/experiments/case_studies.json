@@ -113,14 +113,14 @@
           "category": "Bridal Shop"
         },
         {
-          "poi_idx": 13894,
-          "name": "Natalie Bakery (\u86cb\u5854\u738b)",
-          "category": "Bakery"
+          "poi_idx": 29045,
+          "name": "Home (private) (Bensonhurst) #35395",
+          "category": "Home (private)"
         },
         {
-          "poi_idx": 18964,
-          "name": "FedEx Office Print & Ship Center",
-          "category": "Design Studio"
+          "poi_idx": 13797,
+          "name": "Ooki Sushi",
+          "category": "Sushi Restaurant"
         }
       ]
     }
@@ -214,19 +214,19 @@
       ],
       "ltr_lgbm": [
         {
+          "poi_idx": 1856,
+          "name": "Saatchi & Saatchi",
+          "category": "Office"
+        },
+        {
+          "poi_idx": 17375,
+          "name": "Shake Shack",
+          "category": "Burger Joint"
+        },
+        {
           "poi_idx": 2454,
           "name": "Times Square",
           "category": "Plaza"
-        },
-        {
-          "poi_idx": 2318,
-          "name": "Artichoke Basille's Pizza",
-          "category": "Pizza Place"
-        },
-        {
-          "poi_idx": 1363,
-          "name": "Brooklyn Museum",
-          "category": "Art Museum"
         }
       ]
     }

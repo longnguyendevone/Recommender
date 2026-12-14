@@ -20,8 +20,12 @@ ALL_MODELS = [
     "popularity",
     "cf_bpr",
     "content_based",
+    "transition_graph",
+    "lightgcl",
     "sequential",
     "sequential_cl",
+    "st_sasrec_plus",
+    "coserec",
     "hybrid",
     "hybrid_rrf",
     "ltr_lgbm",
@@ -143,23 +147,100 @@ def _plot_ablations(hyb_df: pd.DataFrame, sas_df: pd.DataFrame, out_path: Path) 
 
 def _plot_slices(slice_df: pd.DataFrame, out_path: Path) -> None:
     slices = ["short_trail", "medium_trail", "long_trail", "warm_user", "cold_user", "manhattan", "outer_boroughs"]
-    focus_models = ["cf_bpr", "sequential", "hybrid", "ltr_lgbm"]
-    colors = {"cf_bpr": "#64748b", "sequential": "#2563eb", "hybrid": "#0d9488", "ltr_lgbm": "#ea580c"}
+    focus_models = ["cf_bpr", "lightgcl", "sequential", "st_sasrec_plus", "ltr_lgbm"]
+    colors = {
+        "cf_bpr": "#64748b",
+        "lightgcl": "#0284c7",
+        "sequential": "#2563eb",
+        "st_sasrec_plus": "#0d9488",
+        "ltr_lgbm": "#ea580c",
+    }
 
     x = np.arange(len(slices))
-    width = 0.19
-    fig, ax = plt.subplots(figsize=(12, 5))
+    width = 0.16
+    fig, ax = plt.subplots(figsize=(12.5, 5))
     for j, m_name in enumerate(focus_models):
         sub = slice_df[slice_df["model"] == m_name].set_index("slice")
         vals = [float(sub.loc[s, "NDCG@10"]) for s in slices]
-        offset = (j - 1.5) * width
+        offset = (j - (len(focus_models) - 1) / 2.0) * width
         ax.bar(x + offset, vals, width=width, label=m_name, color=colors[m_name])
 
     ax.set_xticks(x)
     ax.set_xticklabels(slices, rotation=18, ha="right")
     ax.set_ylabel("NDCG@10")
     ax.set_title("Performance Across Trajectory Length, Cold-User & Borough Slices")
+    ax.legend(frameon=False, ncol=5, loc="upper right")
+    ax.grid(axis="y", alpha=0.25)
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=160)
+    plt.close(fig)
+
+
+def _plot_head_mid_tail(hmt_df: pd.DataFrame, out_path: Path) -> None:
+    focus = [
+        "popularity",
+        "cf_bpr",
+        "lightgcl",
+        "transition_graph",
+        "sequential",
+        "st_sasrec_plus",
+        "coserec",
+        "ltr_lgbm",
+    ]
+    buckets = ["head", "mid", "tail"]
+    x = np.arange(len(buckets))
+    width = 0.1
+    colors = ["#64748b", "#94a3b8", "#0284c7", "#0369a1", "#2563eb", "#0d9488", "#16a34a", "#ea580c"]
+
+    fig, ax = plt.subplots(figsize=(11, 5))
+    for j, m_name in enumerate(focus):
+        sub = hmt_df[hmt_df["model"] == m_name].set_index("bucket")
+        vals = [float(sub.loc[b, "NDCG@10"]) for b in buckets]
+        offset = (j - (len(focus) - 1) / 2.0) * width
+        ax.bar(x + offset, vals, width=width, label=m_name, color=colors[j])
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(["Head (Top 20% Pop)", "Mid (20%-50% Pop)", "Tail (Bottom 50% Pop)"])
+    ax.set_ylabel("NDCG@10")
+    ax.set_title("Long-Tail Breakdown: Head vs. Mid vs. Tail POI Accuracy (NDCG@10)")
     ax.legend(frameon=False, ncol=4, loc="upper right")
+    ax.grid(axis="y", alpha=0.25)
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=160)
+    plt.close(fig)
+
+
+def _plot_v1_vs_v2(
+    bench_df: pd.DataFrame, v1_ltr_metrics: dict[str, float] | None, out_path: Path
+) -> None:
+    b_map = bench_df.set_index("model")
+    pairs = [
+        ("CF: BPR -> LightGCL", "cf_bpr", "lightgcl"),
+        ("Seq: SASRec -> STSASRec+", "sequential", "st_sasrec_plus"),
+        ("CL: CL4SRec -> CoSeRec", "sequential_cl", "coserec"),
+    ]
+    labels = [p[0] for p in pairs]
+    v1_vals = [float(b_map.loc[p[1], "NDCG@10"]) for p in pairs]
+    v2_vals = [float(b_map.loc[p[2], "NDCG@10"]) for p in pairs]
+    if v1_ltr_metrics is not None:
+        labels.append("Stage-2: LTR v1 -> LTR v2")
+        v1_vals.append(float(v1_ltr_metrics["NDCG@10"]))
+        v2_vals.append(float(b_map.loc["ltr_lgbm", "NDCG@10"]))
+
+    x = np.arange(len(labels))
+    width = 0.34
+    fig, ax = plt.subplots(figsize=(9.5, 4.8))
+    ax.bar(x - width / 2, v1_vals, width=width, label="v1 Baseline", color="#94a3b8")
+    ax.bar(x + width / 2, v2_vals, width=width, label="v2 Upgraded", color="#ea580c")
+    for idx, (a, b) in enumerate(zip(v1_vals, v2_vals)):
+        ax.text(idx - width / 2, a + 0.003, f"{a:.4f}", ha="center", va="bottom", fontsize=8.5)
+        ax.text(idx + width / 2, b + 0.003, f"{b:.4f}", ha="center", va="bottom", fontsize=8.5)
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, rotation=10, ha="right")
+    ax.set_ylabel("NDCG@10 (Full Ranking)")
+    ax.set_title("RecSys v1 Baseline vs. v2 Lecture-Aligned Upgrades")
+    ax.legend(frameon=False, loc="upper left")
     ax.grid(axis="y", alpha=0.25)
     fig.tight_layout()
     fig.savefig(out_path, dpi=160)
@@ -243,19 +324,33 @@ def run_statistical_audit(
     bench_df = pd.DataFrame(bench_rows)
     bench_df.to_csv(a_dir / "benchmark_results.csv", index=False, float_format="%.6f")
     with open(a_dir / "benchmark_results.md", "w", encoding="utf-8") as f:
-        f.write(f"# NYC Next-POI Benchmark (test split, {len(targets)} trails, 8 models)\n\n")
+        f.write(f"# NYC Next-POI Benchmark (test split, {len(targets)} trails, {len(ALL_MODELS)} models)\n\n")
         f.write(_format_markdown_table(bench_df))
     _plot_main_benchmark(bench_df, a_dir / "benchmark_comparison.png")
+
+    # Optional v1 LTR snapshot predictions for paired statistical test.
+    v1_ltr_path = p_dir / "ltr_lgbm_v1.npy"
+    v1_ltr_metrics: dict[str, float] | None = None
+    if v1_ltr_path.exists():
+        v1_preds = np.load(v1_ltr_path)
+        preds_map["ltr_lgbm_v1"] = v1_preds
+        vec_map["ltr_lgbm_v1"] = _per_query_vectors(v1_preds, targets)
+        v1_ltr_metrics = compute_ranking_metrics(v1_preds, targets, num_catalog)
+    _plot_v1_vs_v2(bench_df, v1_ltr_metrics, e_dir / "v1_vs_v2_comparison.png")
 
     # 2. Paired Bootstrap 95% CI + Holm-Bonferroni Wilcoxon tests.
     pairs = [
         ("ltr_lgbm", "hybrid"),
+        ("ltr_lgbm", "coserec"),
+        ("ltr_lgbm", "st_sasrec_plus"),
         ("ltr_lgbm", "sequential"),
-        ("ltr_lgbm", "hybrid_rrf"),
-        ("hybrid", "sequential"),
-        ("sequential", "sequential_cl"),
-        ("sequential", "cf_bpr"),
+        ("st_sasrec_plus", "sequential"),
+        ("coserec", "sequential_cl"),
+        ("lightgcl", "cf_bpr"),
+        ("transition_graph", "popularity"),
     ]
+    if "ltr_lgbm_v1" in preds_map:
+        pairs.insert(0, ("ltr_lgbm", "ltr_lgbm_v1"))
     stat_rows: list[dict[str, Any]] = []
     for metric_name in ("NDCG@10", "Recall@10", "Recall@1"):
         raw_pvals: list[float] = []
@@ -366,6 +461,111 @@ def run_statistical_audit(
     beyond_df = pd.DataFrame(beyond_rows)
     beyond_df.to_csv(e_dir / "beyond_accuracy.csv", index=False, float_format="%.6f")
     _plot_accuracy_vs_novelty(beyond_df, bench_df, e_dir / "accuracy_vs_novelty.png")
+
+    # 4b. Head / Mid / Tail Breakdown (LoTNext / Ch. 1.1.1).
+    mid_cut = max(top20_cut + 1, int(0.50 * num_catalog))
+    poi_bucket_map = np.full(num_catalog + 2, -1, dtype=np.int64)
+    poi_bucket_map[pop_order[:top20_cut] + 2] = 0  # head
+    poi_bucket_map[pop_order[top20_cut:mid_cut] + 2] = 1  # mid
+    poi_bucket_map[pop_order[mid_cut:] + 2] = 2  # tail
+    safe_t = np.where((targets >= 2) & (targets < len(poi_bucket_map)), targets, 0)
+    tgt_buckets = poi_bucket_map[safe_t]
+
+    hmt_rows: list[dict[str, Any]] = []
+    for b_id, b_name in [(0, "head"), (1, "mid"), (2, "tail")]:
+        b_mask = tgt_buckets == b_id
+        n_q = int(b_mask.sum())
+        for m_name in ALL_MODELS:
+            v = vec_map[m_name]
+            hmt_rows.append(
+                {
+                    "bucket": b_name,
+                    "n_queries": n_q,
+                    "model": m_name,
+                    "Recall@1": float(v["Recall@1"][b_mask].mean()) if n_q else 0.0,
+                    "Recall@10": float(v["Recall@10"][b_mask].mean()) if n_q else 0.0,
+                    "NDCG@10": float(v["NDCG@10"][b_mask].mean()) if n_q else 0.0,
+                }
+            )
+    hmt_df = pd.DataFrame(hmt_rows)
+    hmt_df.to_csv(e_dir / "head_mid_tail.csv", index=False, float_format="%.6f")
+    _plot_head_mid_tail(hmt_df, e_dir / "head_mid_tail_chart.png")
+
+    # 4c. Counterfactual IPS / SNIPS Unbiased Evaluation (Ch. 1.1.1).
+    in_vocab_mask = (targets >= 2) & ((targets - 2) < num_catalog)
+    propensity_all = np.clip(np.power(pops / max(float(pops.max()), 1.0), 0.5), 0.01, 1.0)
+    t_pos = np.clip(targets[in_vocab_mask] - 2, 0, num_catalog - 1)
+    inv_prop = 1.0 / propensity_all[t_pos]
+    sum_inv_prop = float(inv_prop.sum())
+    n_invoc = float(in_vocab_mask.sum())
+
+    ips_rows: list[dict[str, Any]] = []
+    for m_name in ALL_MODELS:
+        v = vec_map[m_name]
+        ndcg_iv = v["NDCG@10"][in_vocab_mask]
+        rec_iv = v["Recall@10"][in_vocab_mask]
+        ips_rows.append(
+            {
+                "model": m_name,
+                "InVoc_NDCG@10": float(ndcg_iv.mean()),
+                "IPS_NDCG@10": float((inv_prop * ndcg_iv).sum() / max(n_invoc, 1.0)),
+                "SNIPS_NDCG@10": float((inv_prop * ndcg_iv).sum() / max(sum_inv_prop, 1e-9)),
+                "InVoc_Recall@10": float(rec_iv.mean()),
+                "SNIPS_Recall@10": float((inv_prop * rec_iv).sum() / max(sum_inv_prop, 1e-9)),
+            }
+        )
+    ips_df = pd.DataFrame(ips_rows)
+    ips_df.to_csv(e_dir / "ips_evaluation.csv", index=False, float_format="%.6f")
+
+    # 4d. Geographic & Category Exposure Fairness Audit (Ch. 1.1.1).
+    lats_all = poi_meta["lat"].to_numpy(dtype=np.float64)
+    lons_all = poi_meta["lon"].to_numpy(dtype=np.float64)
+    poi_is_manhattan = (
+        (lats_all >= 40.70) & (lats_all <= 40.82) & (lons_all >= -74.02) & (lons_all <= -73.92)
+    )
+    gt_man_share = float(is_manhattan.mean())
+
+    cat_names_all = poi_meta["category"].astype(str).to_numpy()
+    top15_cats = pd.Series(cat_names_all[t_pos]).value_counts().head(15).index.tolist()
+    cat_bucket_map = {c: idx for idx, c in enumerate(top15_cats)}
+    poi_cat_bucket = np.array([cat_bucket_map.get(c, 15) for c in cat_names_all], dtype=np.int64)
+    gt_cat_hist = np.bincount(poi_cat_bucket[t_pos], minlength=16).astype(np.float64) + 1e-9
+    gt_cat_dist = gt_cat_hist / gt_cat_hist.sum()
+
+    def _jsd(p_arr: np.ndarray, q_arr: np.ndarray) -> float:
+        m_arr = 0.5 * (p_arr + q_arr)
+        return float(
+            0.5
+            * (
+                np.sum(p_arr * np.log2(np.maximum(p_arr, 1e-12) / np.maximum(m_arr, 1e-12)))
+                + np.sum(q_arr * np.log2(np.maximum(q_arr, 1e-12) / np.maximum(m_arr, 1e-12)))
+            )
+        )
+
+    fair_rows: list[dict[str, Any]] = []
+    gt_geo_dist = np.array([gt_man_share, 1.0 - gt_man_share], dtype=np.float64)
+    for m_name in ALL_MODELS:
+        pos = np.clip(preds_map[m_name][:, :10] - 2, 0, num_catalog - 1)
+        pred_man_share = float(poi_is_manhattan[pos].mean())
+        pred_geo_dist = np.array([pred_man_share, 1.0 - pred_man_share], dtype=np.float64)
+
+        pred_cat_hist = np.bincount(poi_cat_bucket[pos.ravel()], minlength=16).astype(np.float64) + 1e-9
+        pred_cat_dist = pred_cat_hist / pred_cat_hist.sum()
+        unique_cats_10 = int(len(np.unique(cat_idx_arr[pos])))
+
+        fair_rows.append(
+            {
+                "model": m_name,
+                "GT_Manhattan_Share": gt_man_share,
+                "Pred_Manhattan_Share": pred_man_share,
+                "Geo_Exposure_Gap": abs(pred_man_share - gt_man_share),
+                "Geo_JSD": _jsd(pred_geo_dist, gt_geo_dist),
+                "Category_Exposure_JSD": _jsd(pred_cat_dist, gt_cat_dist),
+                "Unique_Categories_Surfaced": unique_cats_10,
+            }
+        )
+    fair_df = pd.DataFrame(fair_rows)
+    fair_df.to_csv(e_dir / "fairness_audit.csv", index=False, float_format="%.6f")
 
     # 5. Ablation chart.
     hyb_abl = pd.read_csv(e_dir / "hybrid_ablation.csv")
