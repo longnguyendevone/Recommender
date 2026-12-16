@@ -106,6 +106,7 @@ body,
   border-radius: 6px;
   font-size: 0.83rem;
   background: #ffffff;
+  text-overflow: ellipsis;
 }
 
 .search-wrap {
@@ -359,6 +360,14 @@ body,
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+}
+
+.model-desc {
+  font-size: 0.72rem;
+  color: #64748b;
+  line-height: 1.35;
+  margin-top: -4px;
 }
 
 .btn-primary {

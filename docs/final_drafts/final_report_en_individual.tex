@@ -1,0 +1,760 @@
+\documentclass[12pt,a4paper]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage[top=2.4cm,bottom=2.4cm,left=2.6cm,right=2.2cm]{geometry}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{hyperref}
+
+\graphicspath{{../../artifacts/}{../../artifacts/eda/}{../../artifacts/experiments/}{./}}
+
+\definecolor{NavyPrimary}{HTML}{1E3A5F}
+\definecolor{TealAccent}{HTML}{0F766E}
+\definecolor{SoftTint}{HTML}{F1F5F9}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=NavyPrimary,
+  citecolor=TealAccent,
+  urlcolor=NavyPrimary
+}
+
+\linespread{1.2}
+\setlength{\parindent}{0em}
+\setlength{\parskip}{0.55em}
+\setlength{\emergencystretch}{3em}
+\setlist{itemsep=0.25em, topsep=0.3em}
+\renewcommand{\arraystretch}{1.15}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\small\textit{IT4613 -- Recommender Systems}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancypagestyle{plain}{%
+  \fancyhf{}
+  \fancyfoot[C]{\small\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+}
+
+\begin{document}
+
+% ==============================================================================
+% TITLE PAGE (HUST / SOICT FORMAT)
+% ==============================================================================
+\begin{titlepage}
+  \centering
+  {\fontsize{13}{16}\selectfont \textbf{HANOI UNIVERSITY OF SCIENCE AND TECHNOLOGY}\\}
+  {\fontsize{13}{16}\selectfont \textbf{SCHOOL OF INFORMATION AND COMMUNICATION TECHNOLOGY}\\[0.4cm]}
+  \rule{5cm}{0.6pt}\\[1.6cm]
+
+  {\fontsize{11}{14}\selectfont \textbf{COURSE PROJECT REPORT}\\}
+  {\fontsize{11}{14}\selectfont Course: \textbf{IT4613 -- Recommender Systems}\\[1.4cm]}
+
+  {\fontsize{17}{22}\selectfont \textbf{CONTEXT-AWARE NEXT-POI RECOMMENDER SYSTEM\\FOR URBAN TOURISM IN NEW YORK CITY}\\}
+  \vspace{0.35cm}
+  {\large \textit{From Classical Baselines to Transition Graphs, SVD Graph Contrastive Learning,\\Spatio-Temporal Transformers, and Multi-Stage LambdaRank}\\[1.8cm]}
+
+  \begin{flushleft}
+    \hspace*{0.4cm}
+    \small
+    \begin{tabular}{l >{\raggedright\arraybackslash}p{9.2cm}}
+      \textbf{Instructor:} & Assoc.\ Prof.\ Nguyen Thi Kim Anh \\[0.35em]
+      \textbf{Author:} & Nguyen Thanh Long -- 20235142 \\[0.35em]
+      \textbf{Program:} & Computer Science / Information Technology \\
+      \textbf{Class Code:} & 172918 \\
+      \textbf{Git Branches:} & \texttt{archive/v1-baseline} (v1) \& \texttt{feat/recsys-v2-upgrades} (v2)
+    \end{tabular}
+  \end{flushleft}
+
+  \vfill
+  {\fontsize{12}{15}\selectfont \textbf{Hanoi -- December 2026}}
+\end{titlepage}
+
+% ==============================================================================
+% FRONT MATTER (ROMAN NUMERALS)
+% ==============================================================================
+\pagenumbering{roman}
+
+\chapter*{Acknowledgements}
+\addcontentsline{toc}{chapter}{Acknowledgements}
+I sincerely thank my instructor \textbf{Assoc.\ Prof.\ Nguyen Thi Kim Anh} (\textbf{IT4613 -- Recommender Systems}) for guiding the research methodology and experimental rigor that drove the progression of this project from \texttt{v1} to \texttt{v2}. I am also grateful to the SoICT--HUST faculty and the authors of the \texttt{Massive-STEPS-New-York} benchmark and course lecture notes for providing the theoretical foundation of this work.
+
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+This project builds a context-aware Next-POI Recommender System on \texttt{CRUISEResearchGroup/\allowbreak Massive-STEPS-New-York} (\texttt{tabular}: 272,368 check-ins, 92,041 trails, 39,113 training POIs), addressing extreme sparsity (0.048\%), short trails (58.6\% length 2), Manhattan candidate crowding (75.5\%), and 8.89\% unseen venues under strict \textbf{full-ranking} evaluation. Version \texttt{v2} expands from 8 to \textbf{12 models}, adding \texttt{TransitionGraph} (flow + PIF + time bins), \texttt{LightGCL} (SVD $q=16$), \texttt{STSASRecPlus} (pairwise ST-bias + rotation + LA-Softmax), length-adaptive \texttt{CoSeRec}, and \texttt{ltr\_lgbm} v2 (5-channel Stage-1 + 30 LambdaRank features).
+
+Across 18,409 held-out test trails, \texttt{ltr\_lgbm} v2 achieves \textbf{Recall@1 = 0.1578 (+79.1\%)}, \textbf{Recall@10 = 0.3555 (+40.0\%)}, \textbf{NDCG@10 = 0.2500 (+52.4\%)}, and \textbf{Coverage@10 = 0.6023} ($p_{\text{Holm}} < 10^{-100}$), lifting Manhattan performance by \textbf{+56.0\%}, cutting top-1\% popularity share from 50.66\% (\texttt{SASRec}) to \textbf{31.03\%}, and serving all 12 models on CPU under \textbf{150\,ms} with \textit{TreeSHAP}, \textit{Switching Hybrid}, \textit{Constraint Relaxation}, and \textit{Dynamic Critiquing}.
+
+\noindent\textbf{Keywords:} Next-POI Recommendation, Spatio-Temporal Self-Attention, LightGCL, Transition Graph, Two-Stage LambdaRank, TreeSHAP, IPS/SNIPS, Full-Ranking.
+
+\chapter*{Glossary of Technical Abbreviations}
+\addcontentsline{toc}{chapter}{Glossary of Technical Abbreviations}
+Key domain terms used throughout this report include: \textbf{POI / Next-POI} (Point-of-Interest), \textbf{EDA} (Exploratory Data Analysis), \textbf{OOV / Cold-Item} (Out-of-Vocabulary venue absent from training), \textbf{CF} (Collaborative Filtering), \textbf{BPR-MF} (Bayesian Personalized Ranking Matrix Factorization), \textbf{LightGCL} (Light Graph Contrastive Learning), \textbf{PIF} (Personalized Item Frequency), \textbf{Full-Ranking} (evaluating against the entire item catalog without test-time negative sampling), \textbf{Logit Adjustment} (prior-frequency logit debiasing), \textbf{LTR} (Learning-to-Rank), \textbf{MMR} (Maximal Marginal Relevance), \textbf{TreeSHAP} (Tree SHapley Additive exPlanations), \textbf{IPS / SNIPS} (Inverse Propensity Scoring / Self-Normalized IPS), \textbf{ILD} (Intra-List Diversity), and \textbf{JSD} (Jensen-Shannon Divergence).
+
+\tableofcontents
+\listoftables
+\listoffigures
+
+% ==============================================================================
+% MAIN BODY (ARABIC NUMERALS)
+% ==============================================================================
+\clearpage
+\pagenumbering{arabic}
+
+% ------------------------------------------------------------------------------
+% CHAPTER 1
+% ------------------------------------------------------------------------------
+\chapter{Introduction}
+
+\section{Background and Motivation}
+In urban map and travel applications such as Foursquare, Google Maps, or Yelp, user check-ins rarely occur as isolated events. Instead, each trip forms a sequence constrained by urban geography and time of day. For example, a visitor leaving the \textit{Museum of Modern Art (MoMA)} in Midtown Manhattan at 14:00 typically seeks a cafe or casual restaurant within a few hundred meters over the next hour, rather than a globally popular landmark such as the \textit{Statue of Liberty} or an airport located ten kilometers away.
+
+Compared to static movie or e-commerce recommendation, \textbf{Next-POI Recommendation} simultaneously faces four structural challenges:
+\begin{enumerate}
+  \item \textbf{Context-dependent sequential dynamics:} Historical stops ($p_1 \rightarrow p_2 \rightarrow \dots \rightarrow p_t$) reveal immediate intent, yet the suitability of candidate $p_{t+1}$ depends strongly on the target hour $h_{\text{next}}$ (e.g., transit or coffee in the morning versus dining or nightlife in the evening) and physical travel distance in kilometers.
+  \item \textbf{Extreme spatial clustering:} Venue density in central Manhattan far exceeds that of outer boroughs such as Queens or Staten Island. Any naive candidate generator that selects a fixed top-400 subset by global popularity within a wide radius inadvertently crowds out proximate neighborhood spots right next to the user.
+  \item \textbf{Severe interaction sparsity and short trails:} As confirmed by our EDA in Chapter~3, the User--POI matrix density is only \textbf{0.048\%}, and \textbf{58.6\%} of test trails contain only two check-ins (a single observed stop prior to the target). Standard sequential data augmentations such as random cropping or masking risk destroying the sole historical signal of short trails.
+  \item \textbf{Cold-start venues and explainability:} Real urban catalogs continuously ingest newly opened shops and restaurants unseen during training (\textbf{8.89\%} of test targets), requiring inductive content-spatial fallbacks, context-aware model switching, and transparent explanations for end users.
+\end{enumerate}
+
+The central hypothesis of this project is that integrating global trajectory transition graphs, SVD-based graph contrastive learning, pairwise spatio-temporal Transformers, and a multi-source two-stage LambdaRank reranker resolves the empirical bottlenecks of linear hybrid baselines while controlling popularity bias, maintaining geographic fairness, and serving all models under 150\,ms on CPU.
+
+\section{Problem Formulation}
+Let $\mathcal{U}$ denote the user set and $\mathcal{V}$ the set of urban POIs. Each venue $v \in \mathcal{V}$ is associated with a semantic category $c_v \in \mathcal{C}$ (e.g., \textit{Cafe}, \textit{Sushi Restaurant}, \textit{Metro Station}), WGS84 coordinates $(\text{lat}_v, \text{lon}_v)$, a venue name, and an address.
+
+At decision step $t$, an input query consists of a chronologically ordered sequence of past check-ins:
+\begin{equation}
+  S = \big((p_1, \tau_1), (p_2, \tau_2), \dots, (p_t, \tau_t)\big), \quad p_i \in \mathcal{V}, \; \tau_1 \le \tau_2 \le \dots \le \tau_t,
+  \label{eq:trail_en}
+\end{equation}
+together with user identity $u \in \mathcal{U} \cup \{\text{cold-start}\}$, anticipated query hour $h_{\text{next}}$, and optional interactive serving constraints: maximum radius $R_{\max}$ (km), preferred categories $\mathcal{C}_{\text{pref}}$, dismissed venue IDs, and MMR diversity trade-off $\lambda_{\text{MMR}} \in [0, 1]$.
+
+The objective is to learn a scoring function $\hat{y}(u, S, h_{\text{next}}, v)$ over candidate venues and produce a ranked Top-$K$ list maximizing the likelihood that the ground-truth next stop $p_{t+1}$ appears at the top. All offline benchmarks in this report strictly follow a \textbf{full-ranking} protocol across all 39,113 training POIs without test-time negative sampling.
+
+\section{Five Research Questions (RQ1--RQ5)}
+To structure the comparison between \texttt{v1} and \texttt{v2}, we investigate five explicit research questions:
+\begin{itemize}
+  \item \textbf{RQ1 (Model Progress \& Statistical Rigor):} Do the \texttt{v2} models (\texttt{TransitionGraph}, \texttt{LightGCL}, \texttt{STSASRecPlus}, \texttt{CoSeRec}, \texttt{ltr\_lgbm} v2) achieve statistically significant gains over \texttt{v1} under 39,113-POI full-ranking (5,000-resample bootstrap, Holm-corrected Wilcoxon) and remain stable across random seeds?
+  \item \textbf{RQ2 (Component Attribution -- Ablation):} How much do individual context signals (category, cyclical time, spatial-temporal deltas) and Stage-1/Stage-2 retrieval channels contribute to final ranking quality?
+  \item \textbf{RQ3 (Resolving \texttt{v1} Bottlenecks):} Why did weighted \texttt{Hybrid} suffer low \texttt{Recall@1}, why did \texttt{CL4SRec} fail to beat \texttt{SASRec}, why did Manhattan suffer a 46.34\% Stage-1 recall ceiling, and why did \texttt{gBCE} exhibit gradient imbalance---and how do \texttt{v2} modifications solve each issue?
+  \item \textbf{RQ4 (Slice, Cold-Start \& Multi-Dimensional Audits):} How does performance behave across trail lengths, Manhattan versus outer boroughs, Head/Mid/Tail popularity buckets, counterfactual IPS/SNIPS estimation, geographic/category exposure fairness (JSD), and 4,608 unseen test POIs?
+  \item \textbf{RQ5 (CPU Serving \& Interactive Explainability):} Can all 12 models be served entirely on CPU below \textbf{150\,ms} per query while supporting per-candidate \textit{TreeSHAP} explanations, \textit{Switching Hybrid} routing, \textit{Constraint Relaxation}, and \textit{Dynamic Critiquing}?
+\end{itemize}
+
+\section{Contributions and Report Organization}
+Our work covers four integrated engineering and scientific pillars: (i) an anti-leakage preprocessing pipeline backed by automated unit tests; (ii) a unified \texttt{BaseRecommender} suite of 12 models spanning \texttt{v1} (\texttt{archive/v1-baseline}) and \texttt{v2} (\texttt{feat/recsys-v2-upgrades}); (iii) a comprehensive audit pipeline covering significance tests, multi-seed stability, ablations, slices, Head/Mid/Tail, IPS/SNIPS, Fairness JSD, and Cold-Item benchmarks; and (iv) a live FastAPI + React/Leaflet prototype on CPU. Chapter~2 reviews theoretical foundations and metrics; Chapter~3 details dataset EDA and leakage prevention; Chapter~4 formulates the two-stage architecture and all 12 models; Chapter~5 analyzes experimental findings; Chapter~6 presents the CPU serving engine and web prototype; Chapter~7 summarizes challenges, attribution, limitations, and future work.
+
+% ------------------------------------------------------------------------------
+% CHAPTER 2
+% ------------------------------------------------------------------------------
+\chapter{Theoretical Foundations and Related Work}
+
+Our \texttt{v2} system maps principles directly from the IT4613 course lectures (\textit{Recsys\_lecture\_note.pdf}, Dr.\ Ngo Van Linh, HUST) alongside modern Next-POI and recommender systems literature from 2020--2025.
+
+\section{Collaborative Filtering and Graph Contrastive Learning}
+In implicit-feedback collaborative filtering, observed check-ins indicate relative preference over unobserved venues. \textbf{BPR-MF} (Rendle et al., 2009; Lecture Ch.\ 2--3) learns latent user and item vectors $\mathbf{p}_u, \mathbf{q}_i \in \mathbb{R}^d$ by maximizing pairwise posterior ordering:
+\begin{equation}
+  \mathcal{L}_{\text{BPR}} = -\sum_{(u, i, j) \in \mathcal{D}_S} \ln \sigma\big(\hat{x}_{ui} - \hat{x}_{uj}\big) + \lambda_\Theta \|\Theta\|_2^2, \quad \hat{x}_{ui} = \mathbf{p}_u^\top \mathbf{q}_i,
+  \label{eq:bpr_en}
+\end{equation}
+where $i$ is a visited venue, $j$ is a sampled negative venue, $\sigma(\cdot)$ is the logistic sigmoid, and $\lambda_\Theta$ controls $L_2$ regularization. Because BPR-MF models only direct first-order edges, its representations degrade under extreme sparsity (0.048\% in NYC).
+
+Graph Neural Networks capture multi-hop structural connectivity over the User--POI bipartite graph. \textbf{LightGCN} (He et al., SIGIR 2020; Lecture Ch.\ 3.2.5, pp.\ 52--57) removes feature transformations and nonlinearities, retaining normalized neighborhood aggregation across $L$ layers. To overcome high-degree hub dominance and popularity bias without noisy edge-drop augmentations, \textbf{LightGCL} (Cai et al., ICLR 2023; Lecture Ch.\ 10.5.2, p.\ 178) derives a global contrastive view from a rank-$q$ \textbf{Truncated SVD} of the normalized adjacency matrix and aligns local and global representations via InfoNCE, strengthening representations for long-tail venues.
+
+\section{Global Transition Flows and Personalized Item Frequency}
+Urban check-ins reflect shared mobility corridors: commuters leaving a subway station often visit nearby cafes, while dinner stops precede dessert or nightlife venues. Following popularity-penalized conditional similarity in IT4613 (Lecture Ch.\ 6.2.3, p.\ 102) and the Global Trajectory Flow Map of \textbf{GETNext} (Yang et al., SIGIR 2022), normalizing transition counts by source out-degree and target in-degree prevents major transit hubs from dominating every transition prediction. Concurrently, \textbf{STAN} (Luo et al., WWW 2021) demonstrates that \textbf{Personalized Item Frequency (PIF)}---repeated visits to familiar personal venues---carries decisive signal in routine urban mobility.
+
+\section{Contextual Sequential Transformers and Adaptive Contrastive Learning}
+\textbf{SASRec} (Kang \& McAuley, ICDM 2018) models item sequences via causal multi-head self-attention, yet discrete positional indices treat a 5-minute walk across the street identically to a 3-day gap across boroughs. Four architectural advances inform our \texttt{v2} sequential encoders:
+\begin{itemize}
+  \item \textbf{TiSASRec} (Li et al., WSDM 2020; Lecture Ch.\ 6.5.7, p.\ 117) and \textbf{STAN} (WWW 2021) inject pairwise spatial distances $\Delta d_{m,n}$ and time intervals $\Delta t_{m,n}$ directly into attention logits.
+  \item \textbf{LSTUR} (An et al., ACL 2019; Lecture Ch.\ 9.5, p.\ 156) fuses long-term user embeddings with short-term sequential states.
+  \item \textbf{ROTAN} (Feng et al., KDD 2024) applies target-hour 2D vector rotations (\textit{Time2Rotation}) to condition queries on anticipated visit timing.
+  \item \textbf{GeoSAN} (Lian et al., KDD 2020) and \textbf{LoTNext} (NeurIPS 2024) combine geographically hard negative sampling with prior-frequency \textbf{Logit Adjustment} to sharpen local discrimination while mitigating popularity bias.
+  \item \textbf{CoSeRec} (Liu et al., ICDE 2022; Lecture Ch.\ 10.4, pp.\ 172--176) and \textbf{SimCSE / ECL-SR} (Lecture Ch.\ 10.1.3 \& 10.5.1, p.\ 176) replace destructive random cropping/masking in \textbf{CL4SRec} (Xie et al., ICDE 2022) on short trails with informative \textbf{ItemCF-IUF + spatial Insert/Substitute} operations and dual-dropout views.
+\end{itemize}
+
+\section{Two-Stage Hybrid Architectures and Interactive Serving}
+Industrial recommenders decouple fast candidate generation from expressive nonlinear scoring via a \textbf{Two-Stage Cascade Hybrid} (Lecture Ch.\ 7.5.2, p.\ 128), combining multi-source retrieval with \textbf{LightGBM LambdaRank} optimized directly for \texttt{NDCG@10}. At serving time, interactive principles from IT4613---\textbf{Switching Hybrid} routing (Ch.\ 7.4.4, p.\ 127), \textbf{Constraint Relaxation \& Repair Proposals} (Ch.\ 5.5.2, p.\ 95), \textbf{Dynamic Critiquing \& Rocchio feedback} (Ch.\ 4.2.3 \& 5.6, p.\ 96), and \textbf{TreeSHAP} feature attribution---bridge offline ranking accuracy with transparent user control.
+
+\section{Evaluation Metrics and Worked Example}
+Given Top-$K$ predictions $\hat{R}_q = (r_1, \dots, r_K)$ for query $q$ with single ground-truth target $p^*_q$, we evaluate four metric families:
+\begin{enumerate}
+  \item \textbf{Recall@K (equivalent to HitRate@K for single-target Next-POI):}
+  \begin{equation}
+    \text{Recall@}K = \frac{1}{|Q|} \sum_{q \in Q} \mathbb{I}\big[p^*_q \in \hat{R}_q[:K]\big], \quad K \in \{1, 5, 10\},
+    \label{eq:recall_en}
+  \end{equation}
+  alongside \textbf{In-Vocab Recall@10} restricted to the 91.11\% of test targets present in the training catalog.
+  \item \textbf{NDCG@K:} With binary single-target relevance ($\text{IDCG@}K = 1$), position-discounted accuracy equals:
+  \begin{equation}
+    \text{NDCG@}K = \frac{1}{|Q|} \sum_{q \in Q} \frac{\mathbb{I}[\text{rank}_q(p^*_q) \le K]}{\log_2\big(\text{rank}_q(p^*_q) + 1\big)}.
+    \label{eq:ndcg_en}
+  \end{equation}
+  \item \textbf{MRR@10:} Mean Reciprocal Rank, $\frac{1}{|Q|} \sum_{q \in Q} \mathbb{I}[\text{rank}_q(p^*_q) \le 10] / \text{rank}_q(p^*_q)$, strongly rewarding Rank-1 hits.
+\end{enumerate}
+
+\noindent\textbf{Worked Numerical Example:} Suppose a test set has two NYC queries: Query~1 places the true coffee shop at \textbf{Rank~1}, and Query~2 places the true restaurant at \textbf{Rank~4}. Then $\text{Recall@1} = (1 + 0)/2 = 0.500$, $\text{Recall@10} = (1 + 1)/2 = 1.000$, $\text{NDCG@10} = \frac{1}{2}\big(1/\log_2 2 + 1/\log_2 5\big) \approx 0.7153$, and $\text{MRR@10} = \frac{1}{2}(1 + 0.25) = 0.6250$. Under full-ranking over 39,113 POIs---where uniform random guessing yields $\text{Recall@10} \approx 10/39,113 = 0.000256$---achieving $\text{NDCG@10} = 0.2500$ and $\text{Recall@10} = 0.3555$ represents nearly a 1,400-fold lift over random selection.
+
+\begin{itemize}
+  \item \textbf{Beyond-Accuracy Metrics:} \texttt{Coverage@10} (fraction of 39,113 catalog POIs surfaced in Top-10), \texttt{Novelty@10} ($\mathbb{E}[-\log_2 p(v)]$ in bits), \texttt{ILD@10} (pairwise category diversity inside Top-10), \texttt{Top1Pct\_Pop\_Share} (share of recommendations falling in the top 1\% most popular venues), and \texttt{LongTail\_Ratio} (share falling in the least popular 80\% of venues).
+  \item \textbf{Counterfactual Evaluation (\texttt{SNIPS\_NDCG@10}, Lecture Ch.\ 1.1.1, p.\ 16):} Using popularity propensity $p_i = \text{clip}\big((\text{pop}_i / \max_k \text{pop}_k)^{0.5}, 0.01, 1.0\big)$ and inverse weight $w_q = 1/p_{p^*_q}$:
+  \begin{equation}
+    \text{SNIPS\_NDCG@10} = \frac{\sum_{q \in Q_{\text{in-voc}}} w_q \cdot \text{NDCG@10}_q}{\sum_{q \in Q_{\text{in-voc}}} w_q}.
+    \label{eq:snips_en}
+  \end{equation}
+  \item \textbf{Fairness Audit (\texttt{JSD}):} Jensen-Shannon Divergence (lower is fairer) comparing predicted regional shares (Manhattan vs.\ Outer Boroughs) and 569 category shares against ground-truth test distributions.
+\end{itemize}
+
+% ------------------------------------------------------------------------------
+% CHAPTER 3
+% ------------------------------------------------------------------------------
+\chapter{Dataset, Exploratory Analysis (EDA), and Anti-Leakage}
+
+\section{Massive-STEPS New York Dataset Splits}
+We evaluate all models on the official \texttt{CRUISEResearchGroup/Massive-STEPS-New-York} dataset (\texttt{tabular} configuration), retaining trails of length $\ge 2$. Each check-in record stores \texttt{user\_id}, \texttt{venue\_id}, \texttt{name}, \texttt{venue\_category}, \texttt{latitude}, \texttt{longitude}, \texttt{address}, city metadata (\texttt{venue\_city}, \texttt{venue\_city\_latitude}, \texttt{venue\_city\_longitude}), and timestamp. As summarized in Table~\ref{tab:dataset_splits_en}, \textbf{8.89\%} of test targets (1,636 queries targeting 4,608 unseen POIs) are entirely absent from \texttt{train}, imposing a natural upper bound of 91.11\% on purely transductive ID-based models.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Statistics of official \texttt{Massive-STEPS-New-York} splits ($\text{trail length} \ge 2$).}
+  \label{tab:dataset_splits_en}
+  \small
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    \textbf{Split} & \textbf{Check-ins} & \textbf{Trails} & \textbf{Users} & \textbf{POIs} & \textbf{Categories} & \textbf{OOV Target Rate} \\
+    \midrule
+    \texttt{train} & 190,740 & 64,428 & 6,917 & 39,113 & 569 & 0.00\% \\
+    \texttt{validation} & 27,201 & 9,204 & 3,874 & 13,306 & 464 & 9.18\% \\
+    \texttt{test} & 54,427 & 18,409 & 6,227 & 20,416 & 502 & 8.89\% \\
+    \midrule
+    \textbf{Total} & \textbf{272,368} & \textbf{92,041} & -- & -- & -- & -- \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\section{Key Findings from Exploratory Data Analysis}
+EDA uncovers four empirical properties that directly shape our \texttt{v2} design:
+\begin{enumerate}
+  \item \textbf{Extreme interaction sparsity (0.048\%):} Only \textbf{129,137} unique User--POI pairs exist across $6,917 \times 39,113$ possible interactions, explaining why shallow pairwise factorization (\texttt{cf\_bpr}) struggles and motivating \texttt{LightGCL} and \texttt{TransitionGraph}.
+  \item \textbf{Dominance of short two-stop trails (58.6\%):} In \texttt{test}, \textbf{10,798 / 18,409 trails (58.6\%)} have length 2 (only one historical POI before the target), 5,595 (30.4\%) have length 3--4, and only 2,016 (10.95\%) reach length $\ge 5$ (Figure~\ref{fig:eda_len_en}). Destructive cropping/masking in \texttt{CL4SRec} therefore harms short-trail semantics.
+  \item \textbf{Severe spatial concentration in Manhattan (75.5\%):} Exactly \textbf{13,891 test queries (75.5\%)} have their last observed stop in Manhattan compared to \textbf{4,518 (24.5\%)} in outer boroughs (Figures~\ref{fig:eda_cats_en} and~\ref{fig:eda_spatial_en}). Any 15\,km candidate generator sorted solely by global popularity drops nearby local spots inside Manhattan.
+  \item \textbf{Co-occurring missing venue fields (~7.2\%):} Approximately 7.2\% of check-ins (13,806 train, 2,017 validation, 4,011 test) simultaneously lack \texttt{latitude}, \texttt{longitude}, and \texttt{name}, whereas \texttt{venue\_city\_latitude}, \texttt{venue\_city\_longitude}, \texttt{venue\_category}, and \texttt{venue\_city} have zero missing rows.
+\end{enumerate}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{trajectory_length_dist.png}
+    \caption{Distribution of trail lengths across the NYC dataset.}
+    \label{fig:eda_len_en}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{top_categories.png}
+    \caption{Most frequent venue categories in NYC check-ins.}
+    \label{fig:eda_cats_en}
+  \end{minipage}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\textwidth]{spatial_heatmap.png}
+  \caption{Spatial check-in density across New York City highlighting Manhattan concentration.}
+  \label{fig:eda_spatial_en}
+\end{figure}
+
+\section{Preprocessing Pipeline and Anti-Leakage Guarantees}
+Implemented in \texttt{src/data/preprocess.py}, our preprocessing enforces five strict invariants:
+\begin{enumerate}
+  \item \textbf{Deterministic imputation (\texttt{\_impute\_missing}):} Missing venue coordinates fall back to city centroids with a boolean \texttt{has\_exact\_coords} flag; missing names are deterministically formatted as \texttt{"<venue\_category> (<venue\_city>) \#<venue\_id>"}; metadata deduplication prioritizes rows with exact coordinates.
+  \item \textbf{Train-only ID dictionaries (\texttt{\_fit\_mappings}):} User, POI, and category mappings reserve \texttt{0 = PAD} and \texttt{1 = OOV}. All unseen validation/test POIs map to index \texttt{1}, ensuring zero test statistics leak into vocabularies or \texttt{train\_popularity}.
+  \item \textbf{Causal temporal and delta features:} Timestamps are encoded into 4 cyclical $(\sin,\cos)$ components (hour-of-day, day-of-week); Haversine distance $\Delta d_i$ and elapsed time $\Delta t_i$ are computed strictly backward from $i-1$ to $i$.
+  \item \textbf{Train-only spatial index:} The Haversine \texttt{BallTree} covers strictly the 39,113 training POIs.
+  \item \textbf{Role separation \& automated verification:} \texttt{validation} is isolated for early stopping, blend tuning, and Stage-2 LTR training; \texttt{test} is evaluated once after hyperparameters are frozen. All invariants pass automated checks in \texttt{tests/test\_data\_integrity.py} (within our 15/15 \texttt{pytest} suite).
+\end{enumerate}
+
+% ------------------------------------------------------------------------------
+% CHAPTER 4
+% ------------------------------------------------------------------------------
+\chapter{Methodology and System Architecture}
+
+\section{Two-Stage Architecture Overview (\texttt{v2})}
+All 12 recommenders conform to a unified \texttt{BaseRecommender} interface (\texttt{src/models/base.py}) exposing \texttt{fit}, \texttt{predict\_topk} (full-ranking), and \texttt{score\_candidates} (candidate reranking). As illustrated in Figure~\ref{fig:arch_v2_en}, version \texttt{v2} organizes inference into three sequential stages:
+\begin{itemize}
+  \item \textbf{Stage 1 -- Multi-Source Retrieval (5 Channels):} Whereas \texttt{v1} retrieved a 15\,km radius and truncated to Top-400 by \texttt{global\_pop} (capping validation candidate recall at \textbf{46.34\%}), Stage-1 \texttt{v2} merges: (1) true Nearest-150 by Haversine distance via \texttt{BallTree}; (2) Top-150 locally popular POIs within 5\,km; (3) Top-100 outgoing transitions from \texttt{TransitionGraph}; (4) union of Top-80 \texttt{STSASRecPlus}, Top-60 \texttt{CoSeRec}, Top-60 \texttt{LightGCL}, Top-60 \texttt{SASRec}, and Top-40 \texttt{CF-BPR}; and (5) Top-50 user PIF venues. This raises \textbf{validation Stage-1 candidate recall from 46.34\% to 60.81\%} (+31.2\% relative).
+  \item \textbf{Stage 2 -- LightGBM LambdaRank v2 (30 Features):} Jointly scores retrieved candidates across six signal families while computing per-item \textit{TreeSHAP} attributions.
+  \item \textbf{Post-Processing (CPU Serving):} Applies \textit{Switching Hybrid} routing for cold-start queries, automatic \textit{Constraint Relaxation}, \textit{Dynamic Critiquing}, and \textit{MMR} diversification.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+    node distance=0.55cm and 0.65cm,
+    box/.style={draw=NavyPrimary, fill=SoftTint, rounded corners=3pt, minimum height=1.15cm, align=center, font=\small, inner sep=6pt},
+    sbox/.style={draw=TealAccent, fill=white, line width=0.8pt, rounded corners=3pt, minimum height=1.15cm, align=center, font=\small, inner sep=6pt},
+    arr/.style={-{Stealth[length=2.2mm]}, thick, draw=NavyPrimary}
+  ]
+    \node[box] (q) {\textbf{Input Query}\\$(S, u, h_{\text{next}}, R_{\max})$};
+    \node[box, right=of q] (s1) {\textbf{Stage 1: 5-Channel Retrieval}\\Nearest-150 Haversine + Pop 5\,km\\+ TransGraph + Deep/Graph + PIF\\(\textit{Val Recall: 46.34\% $\rightarrow$ 60.81\%})};
+    \node[sbox, right=of s1] (s2) {\textbf{Stage 2: LambdaRank v2}\\LightGBM (700 trees, 30 features)\\Optimizing \texttt{NDCG@10} + \textbf{TreeSHAP}};
+    \node[sbox, right=of s2] (pp) {\textbf{Post-Processing (CPU)}\\Switching Hybrid + Relaxation\\Dynamic Critiquing + MMR ($<150\text{ ms}$)};
+    \draw[arr] (q) -- (s1);
+    \draw[arr] (s1) -- (s2);
+    \draw[arr] (s2) -- (pp);
+  \end{tikzpicture}}
+  \caption{End-to-end Two-Stage Next-POI and interactive post-processing architecture (\texttt{v2}).}
+  \label{fig:arch_v2_en}
+\end{figure}
+
+\section{Classical, Content-Based, and Baseline Hybrid Models (\texttt{v1})}
+\begin{enumerate}
+  \item \textbf{\texttt{popularity} (\texttt{src/models/popularity.py}):} Blends global normalized log-popularity $g_v = \frac{\ln(1 + \text{pop}_v)}{\max_k \ln(1 + \text{pop}_k)}$ with local exponential decay inside $R = 3.0\text{ km}$ ($w_{\text{loc}} = 0.6$):
+  \begin{equation}
+    s_{\text{pop}}(q, v) = (1 - w_{\text{loc}})\,g_v + w_{\text{loc}}\cdot \mathbb{I}[d(q,v) \le R]\cdot g_v \exp\Big(-\frac{d(q,v)}{R}\Big).
+    \label{eq:pop_en}
+  \end{equation}
+  \item \textbf{\texttt{cf\_bpr} (\texttt{src/models/cf\_bpr.py}):} Trains 64-factor BPR-MF (\texttt{implicit}, $\text{lr}=0.05$, $\text{reg}=0.01$, 50 iterations) on binary User--POI check-ins; unseen users fall back to mean embeddings of known venues in $S$.
+  \item \textbf{\texttt{content\_based} (\texttt{src/models/content\_based.py}):} Computes $(1,2)$-gram TF-IDF (max 4,096 features) over \texttt{"<category> <name>"}, builds recency-decayed user profiles ($\gamma = 0.7$), and mixes cosine similarity with spatial decay ($\sigma = 2.0\text{ km}$, weights $0.6 / 0.4$).
+  \item \textbf{\texttt{hybrid} \& \texttt{hybrid\_rrf} (\texttt{src/models/hybrid.py}):} Combine 15\,km spatial candidates (capped at 500) with Top-100 \texttt{SASRec} v1 and Top-50 \texttt{CF-BPR} via validation-tuned weighted min-max scores (default $0.45 / 0.20 / 0.15 / 0.20$) or Reciprocal Rank Fusion $s_{\text{RRF}}(q, v) = \sum_m w_m / (20 + \text{rank}_m(q, v))$.
+\end{enumerate}
+
+\section{New \texttt{v2} Retrieval and Graph Models}
+\subsection{\texttt{TransitionGraph}: City Flow, PIF, and Time-Slot Priors}
+To address the 58.6\% two-stop trails, \texttt{TransitionGraph\allowbreak Recommender} (\texttt{src/models/transition\_graph.py}) integrates five fast statistical signals:
+\begin{enumerate}
+  \item \textbf{Degree-penalized directed CSR transitions:} Normalizes consecutive training transitions $(u \rightarrow v)$ against out-degree and in-degree hubs, retaining up to 200 strongest outgoing edges per POI for $O(\log \deg)$ CPU lookup:
+  \begin{equation}
+    W_{u \rightarrow v} = \frac{\text{freq}(u \rightarrow v)}{\text{out}(u)^{\alpha} \cdot \text{in}(v)^{\beta}}, \quad \alpha = 0.5,\; \beta = 0.35.
+    \label{eq:trans_w_en}
+  \end{equation}
+  \item \textbf{Category transitions across 6 four-hour bins:} Conditional probability $P(c_{t+1} \mid c_t, \text{time\_bin})$.
+  \item \textbf{Personal Item Frequency (PIF) \& category share:} Sparse log-visit counts $\log(1+\text{count}(u, v))$ and historical user category distribution.
+  \item \textbf{User activity centroids \& time-slot popularity:} Distance to each user's centroid combined with time-binned venue popularity weighted by $\exp(-d/2.0)$.
+\end{enumerate}
+
+\subsection{\texttt{LightGCL}: SVD-Guided Graph Contrastive Collaborative Filtering}
+Over the 129,137 sparse User--POI edges, \texttt{LightGCLRecommender} (\texttt{src/models/lightgcl.py}) propagates 2 LightGCN layers on $A_{\text{norm}} = D_u^{-1/2} R D_i^{-1/2}$ ($d=64$) alongside a rank-$q=16$ Truncated SVD global view computed once on \texttt{train}. Crucially, when testing high contrastive weight ($\texttt{cl\_weight} = 0.2$, 1 negative), InfoNCE ($\approx 15.0$) overwhelmed BPR ($\approx 0.69$), degrading \texttt{val\_NDCG@10} from 0.0199 to 0.0176. Rebalancing with \textbf{16 BPR negatives} and \texttt{cl\_weight = 0.02} (mean of user and item InfoNCE, $T=0.2$, 35 epochs, $\text{lr}=0.003$) yielded smooth convergence to \texttt{val\_NDCG@10 = 0.0593} using only \textbf{222.67\,MB} peak VRAM:
+\begin{equation}
+  \mathcal{L}_{\text{LightGCL}} = \mathcal{L}_{\text{BPR-16neg}} + \lambda_{\text{cl}} \cdot \frac{\mathcal{L}_{\text{InfoNCE}}^{(U)} + \mathcal{L}_{\text{InfoNCE}}^{(I)}}{2} + \lambda_{\text{reg}} \|\mathbf{E}^{(0)}\|_2^2.
+  \label{eq:lightgcl_en}
+\end{equation}
+
+\section{Sequential and Contrastive Models (\texttt{v1} \& \texttt{v2})}
+\subsection{\texttt{SASRec} v1 and \texttt{CL4SRec} v1}
+Both \texttt{v1} sequential models share a 2-layer, 2-head causal Transformer ($d=64$, $\text{max\_len}=50$, dropout $0.2$) adding POI, category, 4D cyclical time, and spatial-temporal deltas at the input embedding layer, trained with uniform 64-negative Sampled Softmax. \texttt{CL4SRec} adds InfoNCE ($\lambda_{\text{cl}}=0.1$) over random Crop ($0.6$), Mask ($0.2$), and Reorder ($0.2$) augmentations.
+
+\subsection{\texttt{STSASRecPlus}: Five Architectural Pillars}
+\texttt{STSASRecPlusRecommender} (\texttt{src/models/st\_sasrec\_plus.py}) upgrades sequential modeling with five mechanisms: (1) \textbf{Pairwise Spatio-Temporal Attention Bias}, adding learned embeddings of 16 log-quantized Haversine distance buckets ($\Delta d_{m,n}$) and time-interval buckets ($\Delta t_{m,n}$) directly into attention logits:
+\begin{equation}
+  e_{m,n} = \frac{(\mathbf{x}_m W^Q)(\mathbf{x}_n W^K)^\top + (\mathbf{x}_m W^Q)\big(\mathbf{r}^d_{m,n} + \mathbf{r}^t_{m,n}\big)^\top}{\sqrt{d_k}};
+  \label{eq:st_bias_en}
+\end{equation}
+(2) \textbf{Long-term user fusion} with 0.2 dropout; (3) \textbf{Target-hour 2D query rotation} inspired by \textit{ROTAN}; (4) \textbf{Residual Content Gate} ($\mathbf{e}_v = \mathbf{e}^{\text{id}}_v + g_v \odot \mathbf{e}^{\text{meta}}_v$) for inductive cold-item scoring; and (5) \textbf{Logit-Adjusted Sampled Softmax (\texttt{la\_tau = 0.10}) + 15\% GPU-Vectorized Geo-Hard Negatives} (10 of 64 negatives sampled from top-32 \texttt{BallTree} spatial neighbors). Replacing unnormalized \texttt{gBCE} (whose 64 negative terms and 50\% geo-hard ratio caused a $\approx 255{:}1$ negative gradient imbalance stalling \texttt{val\_NDCG@10} at 0.0806) with LA-Softmax raised \texttt{val\_NDCG@10} to \textbf{0.1184} at \textbf{260.42\,MB} peak VRAM.
+
+\subsection{\texttt{CoSeRec} v2: Length-Adaptive Contrastive Learning}
+Built atop the \texttt{STSASRecPlus} encoder (\texttt{cl\_weight = 0.05}, \texttt{sim\_k = 8}, \textbf{508.98\,MB} VRAM), \texttt{CoSeRecRecommender} (\texttt{src/models/coserec.py}) restricts destructive cropping/masking strictly to longer trails ($\text{len} > 3$), while short trails ($\text{len} \le 3$) use solely \textbf{ItemCF-IUF + spatial Insert/Substitute} operations paired with \textbf{SimCSE dual-dropout views}.
+
+\section{Stage-2 LightGBM LambdaRank \texttt{v2} (30 Features)}
+Trained on \texttt{validation} candidates from our 5-channel Stage-1 retriever using LightGBM \texttt{lambdarank} ($\text{n\_estimators}=700$, $\text{learning\_rate}=0.04$, $\text{num\_leaves}=31$, optimizing \texttt{NDCG@10}), \texttt{ltr\_lgbm} v2 fuses 30 features across six families (Table~\ref{tab:ltr_features_en}). Dominant validation split gains come from \texttt{user\_poi\_pif\_log} (51.54\%), \texttt{lightgcl\_rank\_inv} (11.01\%), \texttt{dist\_km} (5.21\%), \texttt{st\_plus\_rank\_inv} (5.20\%), \texttt{coserec\_rank\_inv} (3.60\%), \texttt{user\_cat\_ratio} (3.00\%), \texttt{pop\_score} (2.65\%), and \texttt{poi\_time\_slot\_pop} (2.20\%).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Complete 30-feature specification of Stage-2 \texttt{ltr\_lgbm} v2.}
+  \label{tab:ltr_features_en}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{c >{\raggedright\arraybackslash}p{6.0cm} >{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Group} & \textbf{Feature Names (30 Columns)} & \textbf{Signal Description} \\
+    \midrule
+    1. Sequential (8) & \texttt{seq\_score}, \texttt{seq\_rank\_inv}, \texttt{seq\_cl\_score}, \texttt{seq\_cl\_rank\_inv}, \texttt{st\_plus\_score}, \texttt{st\_plus\_rank\_inv}, \texttt{coserec\_score}, \texttt{coserec\_rank\_inv} & Min-max dot-product affinity and inverse rank $1/(1+\text{rank})$ from \texttt{SASRec}, \texttt{CL4SRec}, \texttt{STSASRec+}, and \texttt{CoSeRec}. \\
+    2. Graph/CF (4) & \texttt{cf\_score}, \texttt{cf\_rank\_inv}, \texttt{lightgcl\_score}, \texttt{lightgcl\_rank\_inv} & Scores and inverse ranks from \texttt{CF-BPR} and \texttt{LightGCL}. \\
+    3. Content/Pop (3) & \texttt{content\_score}, \texttt{content\_rank\_inv}, \texttt{pop\_score} & TF-IDF similarity and local-global popularity score. \\
+    4. Transition (6) & \texttt{poi\_trans\_prob}, \texttt{cat\_hour\_trans\_prob}, \texttt{user\_poi\_pif\_log}, \texttt{user\_cat\_ratio}, \texttt{poi\_time\_slot\_pop}, \texttt{dist\_to\_user\_centroid\_km} & Directed POI transition probability, category-by-hour probability, log user PIF (51.54\% gain), user category ratio, time-slot popularity, distance to user centroid. \\
+    5. Spatial (3) & \texttt{dist\_km}, \texttt{spatial\_prox}, \texttt{log\_train\_pop} & Haversine distance from $p_t$, $\exp(-d/2)$, and $\log(1+\text{train\_pop})$. \\
+    6. Context (6) & \texttt{same\_cat\_as\_last}, \texttt{cat\_trail\_ratio}, \texttt{seq\_len}, \texttt{is\_known\_user}, \texttt{hour\_sin}, \texttt{hour\_cos} & Last-category match flag, trail category concentration, sequence length, known-user flag, cyclical target hour. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ------------------------------------------------------------------------------
+% CHAPTER 5
+% ------------------------------------------------------------------------------
+\chapter{Experiments, Results, and Discussion}
+
+\section{Experimental Setup and Resource Usage}
+All 12 models are evaluated identically on the held-out \texttt{test} split (18,409 trails) under full-catalog ranking across 39,113 POIs. Neural and graph models train on a single local NVIDIA RTX 3060 GPU (6\,GB VRAM) using under 10\% of available VRAM: \textbf{222.67\,MB} (\texttt{lightgcl}), \textbf{260.42\,MB} (\texttt{st\_sasrec\_plus}), and \textbf{508.98\,MB} (\texttt{coserec}). All inference timing and API tests run purely on CPU.
+
+\section{Main Full-Ranking Benchmark: 12 Models (\texttt{v1 -> v2})}
+Table~\ref{tab:main_benchmark_en} and Figures~\ref{fig:bench_comp_en}--\ref{fig:v1_v2_comp_en} compare all \texttt{v1} and \texttt{v2} models:
+\begin{enumerate}
+  \item \textbf{Substantial Stage-2 gains:} \texttt{ltr\_lgbm} v2 improves \textbf{Recall@1} from 0.0881 to \textbf{0.1578 (+79.1\%)}, \textbf{Recall@10} to \textbf{0.3555 (+40.0\%)}, \textbf{NDCG@10} to \textbf{0.2500 (+52.4\%)}, \textbf{MRR@10} to \textbf{0.2170 (+59.4\%)}, and \textbf{Coverage@10} to \textbf{0.6023 (+33.2\%)}, reaching \textbf{0.3902 In-Vocab Recall@10}.
+  \item \textbf{Strength of new \texttt{v2} single models:} \texttt{TransitionGraph} ranks second overall (\texttt{NDCG@10 = 0.2021}), demonstrating the power of transition flows plus PIF on short trails. Among neural encoders, \texttt{st\_sasrec\_plus} gains \textbf{+33.7\%} \texttt{NDCG@10} and \textbf{+159\%} \texttt{Recall@1} over \texttt{SASRec} v1, while \texttt{coserec} outperforms \texttt{CL4SRec} v1 by \textbf{+21.3\%} \texttt{NDCG@10} and \textbf{2.35$\times$} \texttt{Recall@1}.
+  \item \textbf{Resolving the \texttt{Hybrid} Rank-1 drop:} Min-max linear blending in \texttt{v1} pushed \texttt{Recall@1} down to 0.0121 (below \texttt{popularity} 0.0138); \texttt{ltr\_lgbm} v2 raises \texttt{Recall@1} by more than \textbf{13$\times$}.
+\end{enumerate}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Full-ranking test benchmark across 18,409 NYC trails (39,113 POIs). Best per column in \textbf{bold}.}
+  \label{tab:main_benchmark_en}
+  \scriptsize
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llcccccccc}
+    \toprule
+    \textbf{Model} & \textbf{Version} & \textbf{R@1 $\uparrow$} & \textbf{R@5 $\uparrow$} & \textbf{R@10 $\uparrow$} & \textbf{N@5 $\uparrow$} & \textbf{N@10 $\uparrow$} & \textbf{MRR@10 $\uparrow$} & \textbf{Cov@10 $\uparrow$} & \textbf{InVoc R@10 $\uparrow$} \\
+    \midrule
+    \texttt{popularity} & Baseline (v1) & 0.0138 & 0.0425 & 0.0648 & 0.0283 & 0.0355 & 0.0266 & 0.0184 & 0.0711 \\
+    \texttt{content\_based} & Content (v1) & 0.0022 & 0.0183 & 0.0294 & 0.0106 & 0.0142 & 0.0095 & \textbf{0.8190} & 0.0323 \\
+    \texttt{cf\_bpr} & Classic CF (v1) & 0.0169 & 0.0545 & 0.0859 & 0.0356 & 0.0457 & 0.0335 & 0.2135 & 0.0943 \\
+    \textbf{\texttt{lightgcl}} & \textbf{Graph CL (v2)} & 0.0144 & 0.0681 & 0.1251 & 0.0409 & 0.0590 & 0.0393 & 0.3940 & 0.1373 \\
+    \midrule
+    \texttt{sequential} (\texttt{SASRec}) & Seq (v1) & 0.0259 & 0.1225 & 0.1626 & 0.0771 & 0.0901 & 0.0674 & 0.3616 & 0.1785 \\
+    \texttt{sequential\_cl} (\texttt{CL4SRec}) & Seq CL (v1) & 0.0253 & 0.1225 & 0.1600 & 0.0768 & 0.0890 & 0.0666 & 0.3537 & 0.1756 \\
+    \textbf{\texttt{coserec}} & \textbf{Seq CL (v2)} & 0.0595 & 0.1313 & 0.1649 & 0.0971 & 0.1080 & 0.0903 & 0.4193 & 0.1809 \\
+    \textbf{\texttt{st\_sasrec\_plus}} & \textbf{Seq ST (v2)} & 0.0671 & 0.1461 & 0.1821 & 0.1088 & 0.1205 & 0.1012 & 0.4132 & 0.1998 \\
+    \midrule
+    \texttt{hybrid} (Weighted) & Hybrid (v1) & 0.0121 & 0.1467 & 0.1989 & 0.0836 & 0.1006 & 0.0697 & 0.4297 & 0.2183 \\
+    \texttt{hybrid\_rrf} & Hybrid (v1) & 0.0148 & 0.1334 & 0.1740 & 0.0781 & 0.0913 & 0.0652 & 0.3729 & 0.1910 \\
+    \textbf{\texttt{transition\_graph}} & \textbf{Flow+PIF (v2)} & 0.1141 & 0.2460 & 0.3068 & 0.1825 & 0.2021 & 0.1696 & 0.5540 & 0.3367 \\
+    \midrule
+    \texttt{ltr\_lgbm} v1 \textit{(snapshot)} & Stage-2 LTR (v1) & 0.0881 & 0.2022 & 0.2539 & 0.1473 & 0.1641 & 0.1361 & 0.4520 & 0.2787 \\
+    \textbf{\texttt{ltr\_lgbm} v2} & \textbf{Stage-2 LTR (v2)} & \textbf{0.1578} & \textbf{0.2951} & \textbf{0.3555} & \textbf{0.2305} & \textbf{0.2500} & \textbf{0.2170} & 0.6023 & \textbf{0.3902} \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{benchmark_comparison.png}
+    \caption{Ranking performance comparison across all 12 models.}
+    \label{fig:bench_comp_en}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{v1_vs_v2_comparison.png}
+    \caption{Direct performance gains from \texttt{v1} to \texttt{v2}.}
+    \label{fig:v1_v2_comp_en}
+  \end{minipage}
+\end{figure}
+
+\section{Statistical Significance and 3-Seed Stability (RQ1)}
+Across 5,000 paired bootstrap resamples and Holm-adjusted Wilcoxon signed-rank tests on \texttt{NDCG@10} (Table~\ref{tab:stat_sig_en}), every \texttt{v2} upgrade yields strictly positive 95\% confidence intervals and $p_{\text{Holm}} \le 2.53 \times 10^{-20}$. Multi-seed runs over seeds $\{42, 43, 44\}$ (Table~\ref{tab:multiseed_en}) verify high reproducibility.
+
+\begin{table}[htbp]
+  \centering
+  \caption{5,000-resample paired bootstrap and Holm-Wilcoxon significance on \texttt{NDCG@10}.}
+  \label{tab:stat_sig_en}
+  \small
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lccc}
+    \toprule
+    \textbf{Comparison Pair} & \textbf{Mean Diff ($\Delta$)} & \textbf{95\% Bootstrap CI} & \textbf{$p_{\text{Holm}}$} \\
+    \midrule
+    \texttt{ltr\_lgbm} (v2) vs.\ \texttt{ltr\_lgbm} (v1) & \textbf{+0.0859} & $[+0.0819,\; +0.0901]$ & $< 10^{-100}$ \\
+    \texttt{ltr\_lgbm} (v2) vs.\ \texttt{st\_sasrec\_plus} & +0.1295 & $[+0.1254,\; +0.1336]$ & $< 10^{-100}$ \\
+    \texttt{ltr\_lgbm} (v2) vs.\ \texttt{hybrid} (v1) & +0.1494 & $[+0.1450,\; +0.1538]$ & $< 10^{-100}$ \\
+    \texttt{st\_sasrec\_plus} vs.\ \texttt{sequential} (v1) & +0.0303 & $[+0.0273,\; +0.0335]$ & $3.34\times 10^{-75}$ \\
+    \texttt{coserec} vs.\ \texttt{sequential\_cl} (v1) & +0.0190 & $[+0.0160,\; +0.0221]$ & $4.69\times 10^{-32}$ \\
+    \texttt{lightgcl} vs.\ \texttt{cf\_bpr} & +0.0134 & $[+0.0107,\; +0.0160]$ & $2.53\times 10^{-20}$ \\
+    \texttt{transition\_graph} vs.\ \texttt{popularity} & +0.1666 & $[+0.1617,\; +0.1715]$ & $< 10^{-100}$ \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Multi-seed stability across three independent seeds (42, 43, 44).}
+  \label{tab:multiseed_en}
+  \small
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lccccc}
+    \toprule
+    \textbf{Model} & \textbf{Recall@1} & \textbf{Recall@5} & \textbf{Recall@10} & \textbf{NDCG@10} & \textbf{Coverage@10} \\
+    \midrule
+    \texttt{cf\_bpr} & $0.0170 \pm 0.0005$ & $0.0551 \pm 0.0010$ & $0.0868 \pm 0.0022$ & $0.0459 \pm 0.0008$ & $0.2128 \pm 0.0010$ \\
+    \texttt{sequential} (v1) & $0.0268 \pm 0.0008$ & $0.1233 \pm 0.0008$ & $0.1605 \pm 0.0018$ & $0.0900 \pm 0.0002$ & $0.3612 \pm 0.0004$ \\
+    \texttt{ltr\_lgbm} v1 & -- & -- & -- & $0.1638 \pm 0.0013$ & -- \\
+    \textbf{\texttt{ltr\_lgbm} v2} & $\mathbf{0.1587 \pm 0.0071}$ & $\mathbf{0.2960 \pm 0.0071}$ & $\mathbf{0.3561 \pm 0.0048}$ & $\mathbf{0.2510 \pm 0.0059}$ & $\mathbf{0.6064 \pm 0.0049}$ \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\section{Ablations and Transparent Negative Results (RQ2, RQ3)}
+Table~\ref{tab:ablations_en} and Figure~\ref{fig:ablation_chart_en} isolate component effects and negative findings that guided \texttt{v2}:
+(1) removing sequential scores from \texttt{Hybrid} drops \texttt{NDCG@10} by 27.7\%, whereas removing noisy linear TF-IDF content raises \texttt{NDCG@10} from 0.1006 to 0.1043 and lifts \texttt{Recall@1} from 0.0121 to 0.0191; (2) adding context at the input layer of \texttt{SASRec} v1 diluted ID signals (\texttt{sasrec\_id\_only} achieved higher \texttt{Recall@10 = 0.1720} than \texttt{sasrec\_full = 0.1626}), confirming why \texttt{STSASRecPlus} moves distance and time to \textbf{pairwise attention bias}; (3) initial \texttt{gBCE} training with 50\% geo-hard negatives stalled at \texttt{val\_NDCG@10 = 0.0806} due to $\approx 255{:}1$ negative gradient dominance before switching to \texttt{LA-Softmax} ($\tau = 0.10$) + 15\% geo-hard negatives (\texttt{0.1184}); and (4) setting \texttt{LightGCL cl\_weight = 0.2} with 1 negative dropped \texttt{val\_NDCG@10} from 0.0199 to 0.0176 prior to rebalancing at \texttt{0.02} with 16 BPR negatives (\texttt{0.0593}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ablation results on \texttt{Hybrid} and \texttt{SASRec} v1.}
+  \label{tab:ablations_en}
+  \small
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llcccc}
+    \toprule
+    \textbf{Experiment} & \textbf{Variant} & \textbf{Recall@1} & \textbf{Recall@10} & \textbf{NDCG@10} & \textbf{Coverage@10} \\
+    \midrule
+    \multirow{6}{*}{Hybrid Weighted} & \texttt{hybrid\_full} & 0.0121 & 0.1989 & 0.1006 & 0.4297 \\
+    & \texttt{hybrid\_no\_seq} & 0.0093 & 0.1538 & 0.0728 & \textbf{0.5202} \\
+    & \texttt{hybrid\_no\_cf} & 0.0096 & 0.1725 & 0.0869 & 0.4232 \\
+    & \texttt{hybrid\_no\_content} & \textbf{0.0191} & \textbf{0.1995} & \textbf{0.1043} & 0.4280 \\
+    & \texttt{hybrid\_no\_spatial} & 0.0188 & 0.1893 & 0.0996 & 0.3842 \\
+    & \texttt{hybrid\_uniform} & 0.0059 & 0.1760 & 0.0811 & 0.4685 \\
+    \midrule
+    \multirow{4}{*}{SASRec v1 (Input)} & \texttt{sasrec\_full} & \textbf{0.0259} & 0.1626 & 0.0901 & 0.3616 \\
+    & \texttt{sasrec\_no\_time} & 0.0237 & 0.1671 & 0.0914 & 0.4015 \\
+    & \texttt{sasrec\_no\_spatial} & 0.0243 & 0.1675 & \textbf{0.0923} & 0.3949 \\
+    & \texttt{sasrec\_id\_only} & 0.0191 & \textbf{0.1720} & 0.0912 & \textbf{0.4372} \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{ablation_chart.png}
+    \caption{Ablation impact across Hybrid and SASRec v1.}
+    \label{fig:ablation_chart_en}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{slice_performance.png}
+    \caption{Slice-level comparison between \texttt{ltr\_lgbm} v1 and v2.}
+    \label{fig:slice_perf_en}
+  \end{minipage}
+\end{figure}
+
+\section{Slice Evaluation: Resolving the Manhattan Bottleneck}
+Across all five trail-length and regional slices (Table~\ref{tab:slices_en}, Figure~\ref{fig:slice_perf_en}), \texttt{ltr\_lgbm} v2 delivers consistent +45\% to +56\% \texttt{NDCG@10} improvements, led by \textbf{Manhattan (+56.0\%)} where true Nearest-150 preservation resolved the \texttt{v1} global-popularity cap. Note that the official test set contains only 11 \texttt{cold\_user} trails, which is too small for statistical generalization; cold-start evaluation instead focuses on the 1,636 cold-item test queries below.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Slice evaluation on test queries comparing \texttt{ltr\_lgbm} v1 vs.\ v2.}
+  \label{tab:slices_en}
+  \small
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lccc}
+    \toprule
+    \textbf{Slice (\texttt{n\_queries})} & \textbf{\texttt{ltr\_lgbm} v1 (R@1 / R@10 / NDCG@10)} & \textbf{\texttt{ltr\_lgbm} v2 (R@1 / R@10 / NDCG@10)} & \textbf{NDCG@10 Gain} \\
+    \midrule
+    \texttt{short\_trail} ($\text{len}=2$, 10,798) & 0.0900 / 0.2380 / 0.1579 & \textbf{0.1537 / 0.3353 / 0.2381} & \textbf{+50.8\%} \\
+    \texttt{medium\_trail} ($\text{len}=3\text{--}4$, 5,595) & 0.0801 / 0.2597 / 0.1619 & \textbf{0.1521 / 0.3657 / 0.2518} & \textbf{+55.5\%} \\
+    \texttt{long\_trail} ($\text{len} \ge 5$, 2,016) & 0.1002 / 0.3229 / 0.2031 & \textbf{0.1954 / 0.4355 / 0.3087} & \textbf{+52.0\%} \\
+    \textbf{\texttt{manhattan}} (13,891 -- 75.5\%) & 0.0772 / 0.2242 / 0.1448 & \textbf{0.1417 / 0.3217 / 0.2259} & \textbf{+56.0\%} \\
+    \texttt{outer\_boroughs} (4,518 -- 24.5\%) & 0.1215 / 0.3453 / 0.2233 & \textbf{0.2072 / 0.4595 / 0.3240} & \textbf{+45.1\%} \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\section{Head/Mid/Tail, SNIPS, Fairness, Cold-Item, and Case Studies (RQ4)}
+Table~\ref{tab:hmt_ips_en} and Figures~\ref{fig:hmt_chart_en}--\ref{fig:acc_nov_en} show that: (1) \texttt{lightgcl} achieves \texttt{Tail Recall@10 = 0.1129} (\textbf{11.7$\times$} \texttt{cf\_bpr}) and 25.20\% long-tail share, validating SVD contrastive debiasing; (2) \texttt{st\_sasrec\_plus} cuts top-1\% popularity concentration from 50.66\% (\texttt{SASRec} v1) to 33.74\% and doubles long-tail exposure; and (3) \texttt{ltr\_lgbm} v2 leads all popularity strata as well as counterfactual \texttt{SNIPS\_NDCG@10 = 0.2078} while lowering top-1\% share to \textbf{31.03\%} and maintaining \texttt{ILD@10 = 0.9128}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Head/Mid/Tail breakdown, counterfactual SNIPS, and popularity-bias metrics.}
+  \label{tab:hmt_ips_en}
+  \scriptsize
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lccccccc}
+    \toprule
+    \textbf{Model} & \textbf{Head N@10} & \textbf{Mid N@10} & \textbf{Tail R@10 / N@10} & \textbf{SNIPS\_N@10} & \textbf{Top1\% Share $\downarrow$} & \textbf{LongTail $\uparrow$} & \textbf{Novelty} \\
+    \midrule
+    \texttt{popularity} & 0.0529 & 0.0000 & 0.0000 / 0.0000 & 0.0093 & 90.81\% & 0.00\% & 9.72 \\
+    \texttt{cf\_bpr} & 0.0649 & 0.0117 & 0.0097 / 0.0033 & 0.0245 & 21.32\% & 11.94\% & 13.19 \\
+    \textbf{\texttt{lightgcl}} & 0.0714 & 0.0464 & \textbf{0.1129 / 0.0463} & 0.0475 & 46.95\% & \textbf{25.20\%} & 12.47 \\
+    \texttt{sequential} (v1) & 0.1269 & 0.0261 & 0.0200 / 0.0112 & 0.0565 & 50.66\% & 7.98\% & 11.82 \\
+    \textbf{\texttt{st\_sasrec\_plus}} & 0.1683 & 0.0433 & 0.0194 / 0.0097 & 0.0805 & 33.74\% & 14.29\% & 12.70 \\
+    \textbf{\texttt{coserec}} & 0.1529 & 0.0299 & 0.0155 / 0.0085 & 0.0691 & 32.53\% & 14.97\% & 12.79 \\
+    \texttt{hybrid} (v1) & 0.1387 & 0.0402 & 0.0335 / 0.0154 & 0.0676 & 38.25\% & 11.83\% & 12.49 \\
+    \textbf{\texttt{transition\_graph}} & 0.2641 & 0.1321 & 0.0968 / 0.0515 & 0.1616 & 31.07\% & 19.53\% & 13.01 \\
+    \textbf{\texttt{ltr\_lgbm} v2} & \textbf{0.3189} & \textbf{0.1911} & \textbf{0.1477 / 0.0735} & \textbf{0.2078} & \textbf{31.03\%} & \textbf{20.87\%} & \textbf{13.03} \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{head_mid_tail_chart.png}
+    \caption{Head, Mid, and Tail breakdown across models.}
+    \label{fig:hmt_chart_en}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{accuracy_vs_novelty.png}
+    \caption{Pareto frontier of Accuracy (\texttt{NDCG@10}) vs.\ Novelty/Long-Tail.}
+    \label{fig:acc_nov_en}
+  \end{minipage}
+\end{figure}
+
+In the \textbf{Fairness Audit}, ground-truth Manhattan share is 75.46\%; \texttt{st\_sasrec\_plus} achieves the lowest category imbalance (\texttt{Category\_Exposure\_JSD = 0.0098} vs.\ 0.0200 in \texttt{SASRec} v1), while \texttt{ltr\_lgbm} v2 stays within 0.0114 geographic gap (76.59\% Manhattan) and surfaces \textbf{490 of 569} categories. On \textbf{4,608 unseen Cold-Item POIs} (1,636 queries, Table~\ref{tab:cold_item_en}), \texttt{spatial\_only} remains a strong heuristic (\texttt{NDCG@10 = 0.1220}), while our \texttt{st\_plus\_inductive\_spatial} branch reaches \texttt{0.1188} with the highest cold-catalog coverage (\textbf{0.9201}, +22.5\% over \texttt{v1} inductive \texttt{0.0969}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Inductive cold-item evaluation over 1,636 queries and 4,608 unseen test POIs.}
+  \label{tab:cold_item_en}
+  \small
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lccccc}
+    \toprule
+    \textbf{Method} & \textbf{Recall@1} & \textbf{Recall@10} & \textbf{NDCG@10} & \textbf{MRR@10} & \textbf{Coverage@10} \\
+    \midrule
+    \texttt{random} & 0.0006 & 0.0024 & 0.0015 & 0.0012 & 0.9698 \\
+    \texttt{content\_only} & 0.0067 & 0.0324 & 0.0179 & 0.0134 & 0.6632 \\
+    \texttt{local\_cat\_pop} & 0.0391 & 0.1883 & 0.1060 & 0.0806 & 0.6970 \\
+    \texttt{inductive\_content\_spatial} (v1) & 0.0251 & 0.1925 & 0.0969 & 0.0679 & 0.9076 \\
+    \texttt{st\_plus\_inductive\_spatial} (v2) & \textbf{0.0434} & 0.2097 & 0.1188 & 0.0907 & \textbf{0.9201} \\
+    \texttt{spatial\_only} (Strong Heuristic) & \textbf{0.0434} & \textbf{0.2176} & \textbf{0.1220} & \textbf{0.0925} & 0.8867 \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+Qualitative case studies (\texttt{case\_studies.json}) further illustrate system behavior: on Brooklyn trail \texttt{2013\_1024340} (\texttt{user\_id = 42877}, ending at \textit{Natalie Bakery}), \texttt{ltr\_lgbm} ranks the ground-truth \textit{JP Bridal Wedding Gowns...} at \textbf{Rank~\#1} while \texttt{popularity} picks generic Manhattan landmarks and \texttt{SASRec} v1 repeats the last stop. Conversely, on Midtown trail \texttt{2013\_1014086} (\texttt{user\_id = 42445}, \textit{Cafe $\rightarrow$ Pizza $\rightarrow$ Shop $\rightarrow$ Boutique $\rightarrow$ Wine Bar}), the true niche nightlife stop \textit{Industry Bar} is outranked by nearby high-volume Midtown offices and landmarks (\textit{Saatchi \& Saatchi}, \textit{Shake Shack}, \textit{Times Square}).
+
+% ------------------------------------------------------------------------------
+% CHAPTER 6
+% ------------------------------------------------------------------------------
+\chapter{Experimental Web Prototype}
+
+\section{CPU Serving Architecture ($< 150\text{ ms}$)}
+Bridging GPU-trained models to interactive local deployment, \texttt{app/backend/\allowbreak recommender\_service.py} serves all 12 models strictly on CPU via FastAPI. At startup, the service pre-loads metadata, the Haversine \texttt{BallTree}, and cached CPU embedding matrices. Each incoming query encodes model vectors once, forms a balanced candidate pool of at most 800 POIs (Nearest-300 + Top-300 local popular + \texttt{TransitionGraph} + \texttt{PIF}), and executes 30-feature scoring plus post-processing in under \textbf{150\,ms} (verified by \texttt{tests/test\_api.py}).
+
+\section{Knowledge-Based Features and UI Controls (RQ5)}
+The React + Leaflet frontend (\texttt{app/frontend/}) supports both replaying real test trails and free-form map check-in creation, embedding four interactive IT4613 knowledge mechanisms inside the \textit{Scores} popup:
+\begin{enumerate}
+  \item \textbf{Per-Candidate TreeSHAP (\texttt{pred\_contrib=True}):} Computes exact tree Shapley values in $< 1\text{ ms}$ on Top-$K$ \texttt{ltr\_lgbm} candidates and displays the top three explanatory factors alongside each recommended POI.
+  \item \textbf{Switching Hybrid Routing (Ch.\ 7.4.4):} Automatically tags responses as \texttt{ltr\_v2\_full} (known users), \texttt{switching\_cold\_trail} (cold users with an interactive sequence), or \texttt{switching\_cold\_gps} (pure GPS cold-start blending 50\% spatial decay, 30\% time-slot popularity, and 20\% log-popularity).
+  \item \textbf{Constraint Relaxation (Ch.\ 5.5.2):} When narrow radius or category filters leave zero candidates, the backend expands the radius (up to 15\,km) or relaxes categories automatically and returns an amber \texttt{repair\_proposal} notice.
+  \item \textbf{Dynamic Critiquing \& Rocchio Negative Feedback (Ch.\ 4.2.3 \& 5.6):} One-click buttons (\textit{Closer}, \textit{More Novel}, \textit{Diff Category}, \textit{Similar Vibe}, \textit{Dismiss}) re-rank candidates interactively together with adjustable MMR diversity $\lambda_{\text{MMR}}$.
+\end{enumerate}
+
+% ------------------------------------------------------------------------------
+% CHAPTER 7
+% ------------------------------------------------------------------------------
+\chapter{Challenges, Contributions, Limitations, and Future Work}
+
+\section{Problem--Cause--Solution Summary}
+Table~\ref{tab:problems_solutions_en} summarizes the four major engineering and modeling bottlenecks resolved across \texttt{v1} and \texttt{v2}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Summary of technical problems, root causes, and verified solutions.}
+  \label{tab:problems_solutions_en}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.2cm} >{\raggedright\arraybackslash}p{4.6cm} >{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Problem} & \textbf{Root Cause} & \textbf{Solution \& Verified Impact} \\
+    \midrule
+    Manhattan candidate bottleneck (46.34\% Stage-1 recall). & Filtering 15\,km by Top-400 \texttt{global\_pop} dropped nearby local POIs. & Preserve Nearest-150 Haversine + 5-channel Stage-1 $\Rightarrow$ \textbf{60.81\%} val recall; Manhattan \texttt{NDCG@10} \textbf{+56.0\%}. \\
+    \texttt{CL4SRec} v1 trailed \texttt{SASRec} v1 (0.0890 vs.\ 0.0901). & 58.6\% of test trails have length 2; random cropping/masking destroys intent. & Length-adaptive \texttt{CoSeRec} (ItemCF-IUF Insert/Substitute + SimCSE for short trails) $\Rightarrow$ \textbf{0.1080} (+21.3\%). \\
+    Loss imbalance in \texttt{STSASRec+} (\texttt{gBCE}) \& \texttt{LightGCL}. & Summed 64-neg \texttt{gBCE} created a $\approx 255{:}1$ gradient skew; \texttt{cl\_weight=0.2} drowned 1-neg BPR. & Switched to \texttt{LA-Softmax} ($\tau=0.10$) + 15\% geo-hard (\textbf{0.1205}); rebalanced \texttt{LightGCL} to \texttt{0.02} + 16 BPR negs (\texttt{Tail 11.7$\times$}). \\
+    Serving 12 models + TreeSHAP on CPU $< 150\text{ ms}$. & Recomputing dense matmuls and uncached model weights per request. & Startup embedding cache + shared 800-candidate pool + Top-$K$ TreeSHAP $\Rightarrow$ $< 150\text{ ms}$ (15/15 \texttt{pytest}). \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Attribution, Limitations, and Future Work}
+This project builds upon the public \texttt{Massive-STEPS-New-York} dataset and standard open-source libraries (\texttt{PyTorch}, \texttt{LightGBM}, \texttt{implicit}, \texttt{scikit-learn}, \texttt{FastAPI}, \texttt{React/Leaflet}). All custom components---including the anti-leakage preprocessing pipeline, 15 automated tests, unified \texttt{BaseRecommender} hierarchy, \texttt{TransitionGraph}, \texttt{LightGCL}, \texttt{STSASRecPlus}, \texttt{CoSeRec}, 5-channel Stage-1 + 30-feature LambdaRank, all statistical/counterfactual/fairness audits, and the interactive CPU web prototype---were authored and implemented in this repository.
+
+Three limitations motivate future extensions: (1) experiments cover New York City without dense review text or imagery (7.2\% of check-ins miss venue names/exact coordinates); (2) the fixed test split includes only 11 \texttt{cold\_user} trails, limiting user cold-start statistical power; and (3) offline counterfactual evaluation uses propensity-weighted SNIPS rather than live online A/B tests. Future work will incorporate lightweight dense text encoders for unseen venues and validate across additional Massive-STEPS cities.
+
+% ------------------------------------------------------------------------------
+% REFERENCES
+% ------------------------------------------------------------------------------
+\begin{thebibliography}{99}
+\addcontentsline{toc}{chapter}{References}
+
+\bibitem{linh_lectures_en}
+Ngo Van Linh. \textit{Recommender Systems Lecture Notes (IT4613 -- Recsys\_lecture\_note.pdf)}. School of Information and Communication Technology, Hanoi University of Science and Technology.
+
+\bibitem{massive_steps_en}
+CRUISE Research Group. \textit{Massive-STEPS: Large-Scale Spatio-Temporal Check-in Benchmark (New York City Config)}. HuggingFace Datasets, 2024.
+
+\bibitem{rendle_bpr_en}
+S.\ Rendle, C.\ Freudenthaler, Z.\ Gantner, and L.\ Schmidt-Thieme. BPR: Bayesian Personalized Ranking from Implicit Feedback. \textit{UAI}, pp.\ 452--461, 2009.
+
+\bibitem{he_lightgcn_en}
+X.\ He, K.\ Deng, X.\ Wang, Y.\ Li, Y.\ Zhang, and M.\ Wang. LightGCN: Simplifying and Powering Graph Convolution Network for Recommendation. \textit{ACM SIGIR}, pp.\ 639--648, 2020.
+
+\bibitem{cai_lightgcl_en}
+X.\ Cai, C.\ Huang, L.\ Xia, and X.\ Ren. LightGCL: Simple Yet Effective Graph Contrastive Learning for Recommendation. \textit{ICLR}, 2023.
+
+\bibitem{kang_sasrec_en}
+W.-C.\ Kang and J.\ McAuley. Self-Attentive Sequential Recommendation. \textit{IEEE ICDM}, pp.\ 197--206, 2018.
+
+\bibitem{li_tisasrec_en}
+J.\ Li, Y.\ Wang, and J.\ McAuley. Time Interval Aware Self-Attention for Sequential Recommendation (TiSASRec). \textit{ACM WSDM}, pp.\ 322--330, 2020.
+
+\bibitem{luo_stan_en}
+Y.\ Luo, Q.\ Liu, and Z.\ Liu. STAN: Spatio-Temporal Attention Network for Next Location Recommendation. \textit{WWW}, pp.\ 2177--2185, 2021.
+
+\bibitem{yang_getnext_en}
+S.\ Yang, J.\ Liu, and K.\ Zhao. GETNext: Trajectory Flow Map Enhanced Transformer for Next POI Recommendation. \textit{ACM SIGIR}, pp.\ 1144--1153, 2022.
+
+\bibitem{an_lstur_en}
+M.\ An, F.\ Wu, C.\ Wu, K.\ Zhang, Z.\ Liu, and X.\ Xie. Neural News Recommendation with Long- and Short-term User Representations (LSTUR). \textit{ACL}, pp.\ 336--345, 2019.
+
+\bibitem{feng_rotan_en}
+S.\ Feng, F.\ Meng, L.\ Gao, Y.\ Zhang, and J.\ Liu. ROTAN: A Time-aware Transformer with Rotation for Next POI Recommendation. \textit{ACM SIGKDD}, 2024.
+
+\bibitem{lian_geosan_en}
+D.\ Lian, Y.\ Wu, Y.\ Ge, X.\ Xie, and E.\ Chen. Geography-Aware Sequential Location Recommendation (GeoSAN). \textit{ACM SIGKDD}, pp.\ 2009--2019, 2020.
+
+\bibitem{lotnext_neurips_en}
+J.\ Zhang et al. LoTNext: Long-Tailed Next POI Recommendation with Spatial-Temporal Logit Adjustment. \textit{NeurIPS}, 2024.
+
+\bibitem{xie_cl4srec_en}
+X.\ Xie, F.\ Sun, Z.\ Liu, S.\ Wu, J.\ Gao, J.\ Zhang, B.\ Ding, and B.\ Cui. Contrastive Learning for Sequential Recommendation (CL4SRec). \textit{IEEE ICDE}, pp.\ 1259--1273, 2022.
+
+\bibitem{liu_coserec_en}
+Z.\ Liu, Y.\ Chen, J.\ Li, P.\ S.\ Yu, J.\ McAuley, and C.\ Xiong. Contrastive Self-supervised Sequential Recommendation with Robust Augmentation (CoSeRec). \textit{IEEE ICDE}, 2022.
+
+\bibitem{ke_lightgbm_en}
+G.\ Ke, Q.\ Meng, T.\ Finley, T.\ Wang, W.\ Chen, W.\ Ma, Q.\ Ye, and T.-Y.\ Liu. LightGBM: A Highly Efficient Gradient Boosting Decision Tree. \textit{NeurIPS}, pp.\ 3146--3154, 2017.
+
+\end{thebibliography}
+
+% ------------------------------------------------------------------------------
+% APPENDIX
+% ------------------------------------------------------------------------------
+\appendix
+\chapter{Git Branches and Reproducibility Commands}
+
+The repository isolates releases into two branches: \texttt{archive/v1-baseline} (commit \texttt{e2faa0b}, preserving the 8-model \texttt{v1} baseline and \texttt{artifacts/v1\_baseline\_snapshot/}) and \texttt{feat/recsys-v2-upgrades} (commits \texttt{fadf750}, \texttt{7cc0bf9}, containing all 12 \texttt{v2} models, audits, web prototype, and final drafts).
+
+\begin{verbatim}
+# 1. Train all 12 recommenders and Stage-2 LightGBM v2
+.venv\Scripts\python.exe -m src.train --model all
+
+# 2. Run full-ranking benchmark, ablations, slices, and figures
+.venv\Scripts\python.exe -m src.evaluation.run_experiments
+
+# 3. Run Bootstrap, 3-seed, Head/Mid/Tail, IPS/SNIPS, Fairness, Cold-Item audits
+.venv\Scripts\python.exe -m src.evaluation.statistical_audit
+
+# 4. Run anti-leakage, model, and CPU latency (<150ms) unit tests
+.venv\Scripts\python.exe -m pytest tests/ -v
+\end{verbatim}
+
+\end{document}

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { getModelMeta, getRoutingLabel } from "../constants/models";
 
 function ScoreBar({ label, value, colorClass }) {
   const pct = Math.max(0, Math.min(100, Math.round((value || 0) * 100)));
@@ -31,17 +32,24 @@ export default function RecommendationList({
 
   const hasActiveFeedback = Boolean(critique) || excludedCount > 0;
 
+  const modelMeta = responseMeta ? getModelMeta(responseMeta.model_used) : null;
+
   return (
     <div className="rec-panel">
       <div className="rec-header">
         <h2>Top-K Recommendations</h2>
         {responseMeta && (
           <div className="meta-badges">
-            <span className="badge badge-model">{responseMeta.model_used}</span>
+            <span className="badge badge-model" title={modelMeta.label}>
+              {modelMeta.badge}
+            </span>
             {responseMeta.routing_mode &&
               responseMeta.routing_mode !== "direct_model" && (
-                <span className="badge badge-route">
-                  {responseMeta.routing_mode}
+                <span
+                  className="badge badge-route"
+                  title={responseMeta.routing_mode}
+                >
+                  {getRoutingLabel(responseMeta.routing_mode)}
                 </span>
               )}
             <span className="badge badge-time">
