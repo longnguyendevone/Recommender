@@ -340,26 +340,21 @@ class HybridRecommender(BaseRecommender):
             )
         return results
 
-    def predict_topk(
-        self, queries: list[dict[str, Any]], k: int = 10
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def precompute_candidate_cache(
+        self, queries: list[dict[str, Any]]
+    ) -> list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
+        """Precompute candidate POIs and component scores once for fast RRF and ablations."""
         assert (
             self.seq_model is not None
             and self.cf_model is not None
             and self.content_model is not None
             and self.poi_indices is not None
         )
-        n = len(queries)
-        out_idx = np.zeros((n, k), dtype=np.int64)
-        out_scores = np.zeros((n, k), dtype=np.float32)
-        if n == 0:
-            return out_idx, out_scores
-
         seq_vecs, seq_item_emb, cf_vecs, cf_item_emb = self._precompute_batch_signals(queries)
         seq_top_idx, _ = self.seq_model.predict_topk(queries, k=100, batch_size=256)
         cf_top_idx, _ = self.cf_model.predict_topk(queries, k=50, batch_size=512)
-        w = self.weights
 
+        cache: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
         for i, q in enumerate(queries):
             cand_pos, dists = self._retrieve_candidate_positions(
                 float(q["last_lat"]),
@@ -367,27 +362,75 @@ class HybridRecommender(BaseRecommender):
                 seq_top_idx[i] - 2,
                 cf_top_idx[i] - 2,
             )
-            s_seq = _minmax_norm(seq_item_emb[cand_pos] @ seq_vecs[i])
-            s_cf = _minmax_norm(cf_item_emb[cand_pos] @ cf_vecs[i])
+            s_seq = seq_item_emb[cand_pos] @ seq_vecs[i]
+            s_cf = cf_item_emb[cand_pos] @ cf_vecs[i]
             profile = self.content_model._build_profile_row(q.get("poi_seq", []))
-            s_content = _minmax_norm(
-                (profile @ self.content_model.item_tfidf[cand_pos].T).toarray().ravel()
-            )
+            s_content = (profile @ self.content_model.item_tfidf[cand_pos].T).toarray().ravel()
             s_spatial = np.exp(-dists / max(self.spatial_sigma_km, 1e-6)).astype(np.float32)
-
-            score = (
-                w["sequential"] * s_seq
-                + w["content"] * s_content
-                + w["cf"] * s_cf
-                + w["spatial"] * s_spatial
+            cache.append(
+                (
+                    self.poi_indices[cand_pos],
+                    s_seq.astype(np.float32),
+                    s_content.astype(np.float32),
+                    s_cf.astype(np.float32),
+                    s_spatial,
+                )
             )
+        return cache
+
+    @staticmethod
+    def predict_topk_from_cache(
+        cache: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+        weights: dict[str, float],
+        k: int = 10,
+        use_rrf: bool = False,
+        k_rrf: int = 20,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Rank cached candidates via min-max weighted sum or Reciprocal Rank Fusion (RRF)."""
+        n = len(cache)
+        out_idx = np.zeros((n, k), dtype=np.int64)
+        out_scores = np.zeros((n, k), dtype=np.float32)
+        ws = float(weights.get("sequential", 0.0))
+        wc = float(weights.get("content", 0.0))
+        wcf = float(weights.get("cf", 0.0))
+        wsp = float(weights.get("spatial", 0.0))
+
+        def _rrf(arr: np.ndarray) -> np.ndarray:
+            ranks = np.empty(len(arr), dtype=np.float32)
+            order = np.argsort(-arr, kind="mergesort")
+            ranks[order] = np.arange(len(arr), dtype=np.float32)
+            return 1.0 / (float(k_rrf) + 1.0 + ranks)
+
+        for i, (c_poi, s_seq, s_cnt, s_cf, s_sp) in enumerate(cache):
+            if use_rrf:
+                score = (
+                    (ws * _rrf(s_seq) if ws > 0.0 else 0.0)
+                    + (wc * _rrf(s_cnt) if wc > 0.0 else 0.0)
+                    + (wcf * _rrf(s_cf) if wcf > 0.0 else 0.0)
+                    + (wsp * _rrf(s_sp) if wsp > 0.0 else 0.0)
+                )
+            else:
+                score = (
+                    (ws * _minmax_norm(s_seq) if ws > 0.0 else 0.0)
+                    + (wc * _minmax_norm(s_cnt) if wc > 0.0 else 0.0)
+                    + (wcf * _minmax_norm(s_cf) if wcf > 0.0 else 0.0)
+                    + (wsp * s_sp if wsp > 0.0 else 0.0)
+                )
+            score = np.asarray(score, dtype=np.float32)
             k_eff = min(k, len(score))
             top_rel = np.argpartition(-score, k_eff - 1)[:k_eff]
             top_rel = top_rel[np.argsort(-score[top_rel])]
-            out_idx[i, :k_eff] = self.poi_indices[cand_pos[top_rel]]
+            out_idx[i, :k_eff] = c_poi[top_rel]
             out_scores[i, :k_eff] = score[top_rel]
-
         return out_idx, out_scores
+
+    def predict_topk(
+        self, queries: list[dict[str, Any]], k: int = 10
+    ) -> tuple[np.ndarray, np.ndarray]:
+        if len(queries) == 0:
+            return np.zeros((0, k), dtype=np.int64), np.zeros((0, k), dtype=np.float32)
+        cache = self.precompute_candidate_cache(queries)
+        return self.predict_topk_from_cache(cache, self.weights, k=k, use_rrf=False)
 
     def save(self, path: str | Path) -> Path:
         out_path = Path(path)

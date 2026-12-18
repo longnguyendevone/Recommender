@@ -139,16 +139,16 @@ Rather than misleading sampled-100 evaluation (which inflates metrics by ranking
 - `GET /pois/nearby?lat=&lon=&radius_km=0.8&limit=8` -- `BallTree` nearest-POI lookup used by map-click selection.
 - `GET /pois/categories` -- Sorted category counts (`569` categories).
 - `GET /users/sample?limit=20` -- 20 diverse Manhattan/NYC test trajectories with stops and ground-truth next POI.
-- `POST /recommend` -- Enforces `max_distance_km`, `categories`, and `hour_of_day`, excludes the immediate last stop from next-step predictions, computes normalized score breakdowns + human-readable explanations, and runs in **`< 150 ms`** on CPU (aided by a startup warmup call in `RecommenderService.__init__`).
+- `POST /recommend` -- Enforces `max_distance_km`, `categories`, `hour_of_day`, and optional `diversity_lambda` (greedy MMR re-ranking), excludes the immediate last stop from next-step predictions, serves all 8 models (`ltr_lgbm` default, `hybrid`, `hybrid_rrf`, `sequential_cl`, `sequential`, `content_based`, `cf_bpr`, `popularity`), and runs in **`< 150 ms`** on CPU (aided by startup warmup in `RecommenderService.__init__`).
 
 ### 6.3 React + Leaflet Interactive UI (`app/frontend/`)
-- **Returning Tourist Mode:** Pick from 20 real NYC test trails, toggle ground-truth marker visibility (green pin), and compare all 6 models live.
+- **Returning Tourist Mode:** Pick from 20 real NYC test trails, toggle ground-truth marker visibility (green pin), and compare all 8 models live.
 - **Cold-Start Tourist Mode:** Build a 1-to-5 stop NYC itinerary via:
   - **Autocomplete Search** displaying venue name, category, **subdued address line**, a **`Locate`** button (fly map to preview marker), and **`+ Add`** button.
   - **Map-Click POI Picker** (enabled by default in Cold-Start): clicking anywhere on NYC queries `/pois/nearby` and lists the 6 closest real venues with `Locate`, `+ Add`, or `Anchor Only`, plus `+ Add as Next Stop` inside recommended map popups.
 - **Clean, Uncluttered Interface:**
-  - Compact `Model` selector + `Recommend` trigger.
-  - Collapsible **Filters & Constraints** panel (`Max Radius` 0.5-15.0 km, `Top-K` 5/10/15, `Time of Day` 00:00-23:00, multi-select `Category` chips) with a 1-line summary bar.
+  - Compact `Model` selector (defaulting to `2-Stage LightGBM LambdaRank`) + `Recommend` trigger.
+  - Collapsible **Filters & Constraints** panel (`Max Radius` 0.5-15.0 km, `Top-K` 5/10/15, `Time of Day` 00:00-23:00, `MMR Diversity` 0.0-0.8, multi-select `Category` chips) with a 1-line summary bar.
   - Slim recommendation cards with a **`Scores`** button opening a modal popup displaying the explanation and 4 horizontal score bars (`Sequential`, `Content`, `CF-BPR`, `Spatial`).
 
 ---
@@ -166,22 +166,22 @@ Rather than misleading sampled-100 evaluation (which inflates metrics by ranking
   - EDA: `.venv\Scripts\python.exe -m src.data.download_eda --config configs/data.yaml`
   - Preprocess: `.venv\Scripts\python.exe -m src.data.preprocess --config configs/data.yaml`
   - Train all: `.venv\Scripts\python.exe -m src.train --model all`
-  - Benchmark: `.venv\Scripts\python.exe -m src.evaluation.benchmark --split test`
+  - Experiments (LTR, RRF, Ablations, 3-Seed, Cold-Item): `.venv\Scripts\python.exe -m src.evaluation.run_experiments`
+  - Statistical Audit & Plots: `.venv\Scripts\python.exe -m src.evaluation.statistical_audit`
 - **Launch Servers (from `d:\Repo\Recommender`):**
   - Terminal 1: `.venv\Scripts\python.exe -m uvicorn app.backend.main:app --host 127.0.0.1 --port 8000`
   - Terminal 2: `cd app\frontend && npm run dev` -> open `http://127.0.0.1:5173`
   - Stop servers: `Ctrl + C` in each terminal (confirm `Y` if prompted).
 - **Verification & Submission Archive:**
-  - API tests (`2/2 passed` including `< 150 ms` latency & `/pois/nearby`): `.venv\Scripts\python.exe -m pytest tests/test_api.py -v`
-  - Frontend build (`78 modules`, clean `dist/`): `cd app\frontend && npm run build`
+  - Full test suite (`14/14 passed` across API latency, data integrity & anti-leakage, models & ablations): `.venv\Scripts\python.exe -m pytest tests/ -v`
+  - Frontend build: `cd app\frontend && npm run build`
   - Package clean source zip: `.venv\Scripts\python.exe scripts/package_submission.py` -> `artifacts/IT4613_NYC_POI_Recommender_Source.zip`
 
 ---
 
-## 8. Limitations, Ethics & Future Work
+## 8. Key Phase 8-10 Findings & Future Work
 
-1. **Unseen / Newly Opened POIs (`8.89%` test OOV):** ID-based embeddings (`SASRec`, `BPR-MF`) cannot score venues absent from `train`. Inductive text/category encoders or zero-shot POI embeddings would allow ranking newly added venues.
-2. **Static Context Missing Live Signals:** The dataset does not include real-time venue opening hours, live crowd levels, or weather. Integrating live weather/hours filters would prevent recommending closed parks at midnight or outdoor boats during storms.
-3. **Single-Step vs. Full-Day Routing:** Current inference predicts $p_{t+1}$. Extending to multi-stop itinerary optimization (e.g., Orienteering / Time-Window TSP over predicted scores) would plan entire day trips.
-4. **Score Calibration in Hybrid Fusion:** Replacing per-query min-max normalization with Reciprocal Rank Fusion (RRF) or a LambdaMART/GBDT reranker trained on validation features (`logit_seq`, `rank_seq`, `dist_km`, `popularity`, `category_match`) should resolve the `Recall@1` drop seen in `hybrid`.
-5. **Privacy & Responsible Use:** Public check-in datasets contain historical mobility traces; production deployments must anonymize user trajectories, avoid storing raw home/work GPS anchors, and keep session histories ephemeral for cold-start tourists.
+1. **Stage-2 Learning-to-Rank Resolves `Recall@1` Drop:** `ltr_lgbm` (18 zero-leakage features trained strictly on validation) achieves **`Recall@1 = 0.0881`**, **`Recall@10 = 0.2539`** (`0.2787` in-vocab), **`NDCG@10 = 0.1641`** (`p_holm < 1e-100` vs `hybrid` `0.1006` and `sequential` `0.0901`), and the highest intra-list category diversity (**`ILD@10 = 0.9343`**), stable across 3 seeds (`0.1638 +- 0.0013` NDCG@10).
+2. **Component & Feature Ablations:** Removing `content` from weighted `hybrid` improves `NDCG@10` (`0.1006 -> 0.1043`), whereas removing `sequential` (`0.0728`) or `cf` (`0.0869`) causes sharp drops. Inside `SASRec`, category + time + spatial deltas boost `Recall@1` by `+35.6%` (`0.0191 -> 0.0259`).
+3. **Inductive Cold-Item & Slices:** Over the `4,608` unseen test POIs (`1,636` cold-item targets), `spatial_only` reaches `Recall@10 = 0.2176` (`89x` random); on long trails (`len >= 5`), `ltr_lgbm` reaches `NDCG@10 = 0.2031` (`Recall@10 = 0.3229`).
+4. **Remaining Gaps & Future Work:** Integrating an inductive encoder directly into live serving for newly opened venues, incorporating live opening-hours/weather context (highlighted by our nightlife error case study), and extending single-step prediction to full-day multi-stop itinerary routing.

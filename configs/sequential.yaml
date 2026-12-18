@@ -28,3 +28,18 @@ contrastive:
   crop_ratio: 0.6
   mask_ratio: 0.2
   reorder_ratio: 0.2
+
+st_plus:
+  geo_hard_ratio: 0.15
+  geo_pool_k: 32
+  gbce_t: 0.0
+  la_tau: 0.10
+  user_dropout: 0.2
+
+coserec:
+  cl_weight: 0.05
+  temperature: 0.2
+  crop_ratio: 0.6
+  mask_ratio: 0.2
+  reorder_ratio: 0.2
+  sim_k: 8

@@ -7,98 +7,380 @@
 \usepackage{graphicx}
 \usepackage{hyperref}
 \usepackage{geometry}
-\geometry{margin=2.5cm}
+\usepackage{float}
+\usepackage{multirow}
+\geometry{margin=2.3cm}
 
-\title{\textbf{Context-Aware Next-POI Tourist Recommendation in New York City}\\
-\large HUST IT4613 -- Recommender Systems Course Project}
-\author{Team Members: Student A, Student B, Student C}
+\graphicspath{{../artifacts/}{../artifacts/eda/}{../artifacts/experiments/}{./}}
+
+\title{\textbf{Context-Aware Next-POI Tourist Recommendation in New York City:\\
+From Classical Baselines to Spatial-Temporal Transformers and 2-Stage LambdaRank}\\
+\vspace{0.3em}
+\large HUST IT4613 -- Recommender Systems Course Project Report}
+\author{IT4613 Project Team -- School of Information and Communication Technology, HUST}
 \date{\today}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Next-Point-of-Interest (Next-POI) recommendation is central to intelligent tourism applications, requiring models to jointly capture sequential mobility transitions, category preferences, geographic proximity, and cold-start constraints. In this report, we present an end-to-end context-aware Next-POI recommender system evaluated on the New York City Massive-STEPS benchmark (272,368 check-ins across 92,041 trails and 39,113 training POIs). We systematically implement and compare six recommendation paradigms---Popularity, Collaborative Filtering (BPR-MF), Content-Based (TF-IDF + Spatial), Spatial-Temporal SASRec, Contrastive Sequential Learning (CL4SRec), and a Context-Aware Hybrid Reranker---together with a low-latency FastAPI and React-Leaflet web prototype.
+Next-Point-of-Interest (Next-POI) recommendation for urban tourism requires modeling sequential transition dynamics, category semantics, user-venue affinity, and strict geographic reachability under tight hardware and serving latency budgets. In this work, we design, implement, and rigorously evaluate an end-to-end context-aware Next-POI recommender system on the \texttt{CRUISEResearchGroup/Massive-STEPS-New-York} benchmark (272,368 check-ins across 92,041 trails and 39,113 training venues). Under a unified \texttt{BaseRecommender} contract and strict full-catalog ranking (no negative sampling during evaluation), we compare eight models spanning global/local popularity, BPR-MF collaborative filtering, TF-IDF content-based filtering, Spatial-Temporal SASRec, CL4SRec contrastive learning, weighted Hybrid fusion, Reciprocal Rank Fusion (RRF), and a two-stage LightGBM LambdaRank reranker (\texttt{ltr\_lgbm}). Our experiments answer four research questions covering statistical significance (5,000-resample paired bootstrap CIs and Holm-Bonferroni Wilcoxon tests), 3-seed stability, component/feature ablations, trajectory and geographic slice performance, inductive cold-item ranking over 4,608 unseen test venues, and accuracy-novelty-diversity trade-offs. On the full 18,409-trail test split, \texttt{ltr\_lgbm} achieves \textbf{Recall@1 = 0.0881}, \textbf{Recall@10 = 0.2539} (0.2787 in-vocabulary), \textbf{NDCG@10 = 0.1641} (+63.1\% over weighted Hybrid and +82.1\% over SASRec, $p_{\text{Holm}} < 10^{-100}$), and the highest intra-list category diversity (\textbf{ILD@10 = 0.9343}). We further deploy all eight models strictly on CPU inside a FastAPI service ($<150\text{ ms}$ latency) paired with an interactive React + Leaflet OpenStreetMap prototype supporting returning-tourist playback, map-click cold-start itinerary construction, and tunable MMR diversification.
 \end{abstract}
 
-\section{Introduction and Problem Formulation}
-Given a tourist's ordered visit trajectory $S_u = (p_1, p_2, \dots, p_t)$ with POI categories $c_i$, coordinates $(\text{lat}_i, \text{lon}_i)$, timestamps $\tau_i$, and optional real-time knowledge-based constraints (maximum travel radius $R_{\max}$, preferred categories $\mathcal{C}_{\text{pref}}$, and hour of day $h$), the Next-POI task ranks all candidate venues $v \in \mathcal{V}$ to predict the next stop $p_{t+1}$.
+\tableofcontents
+\newpage
 
-Key challenges in real-world NYC tourism include:
+%=============================================================================
+\section{Introduction and Research Questions}
+%=============================================================================
+
+\subsection{Motivation}
+Recommending the next place a tourist should visit in a dense metropolis such as New York City differs fundamentally from static top-$N$ item recommendation in movies or e-commerce. First, tourist check-ins form chronologically ordered trajectories whose semantics depend on activity progression (e.g., visiting a museum before stopping at a nearby coffee shop or restaurant). Second, physical distance acts as a hard feasibility constraint: an otherwise popular landmark across boroughs is irrelevant if a tourist only wishes to walk within $1.5\text{ km}$. Third, tourism platforms routinely face cold-start visitors with zero long-term account history and newly opened venues absent from historical interaction matrices.
+
+\subsection{Formal Problem Formulation}
+Let $\mathcal{U}$ denote the set of tourists and $\mathcal{V}$ denote the catalog of NYC Points of Interest (POIs), where each venue $v \in \mathcal{V}$ is described by its category $c_v$, WGS84 coordinates $(\text{lat}_v, \text{lon}_v)$, name, and address. Given a tourist's visit trajectory up to step $t$:
+\[
+  S = \big((p_1, \tau_1), (p_2, \tau_2), \dots, (p_t, \tau_t)\big), \quad p_i \in \mathcal{V},
+\]
+optional user identity $u \in \mathcal{U} \cup \{\text{cold-start}\}$, and real-time knowledge-based constraints (maximum travel radius $R_{\max}$, preferred categories $\mathcal{C}_{\text{pref}}$, query hour $h \in \{0,\dots,23\}$, and diversity parameter $\lambda_{\text{MMR}} \in [0,1]$), the Next-POI task ranks all candidate venues $v \in \mathcal{V}$ to predict $p_{t+1}$.
+
+\subsection{Research Questions}
+To move beyond ad-hoc model comparisons, our experimental design addresses four structured research questions:
 \begin{itemize}
-  \item \textbf{Sequential and Spatio-Temporal Dynamics:} Tourists transition between complementary activities (e.g., museum followed by nearby cafe or restaurant) within bounded walking or transit distances.
-  \item \textbf{Data Sparsity and Long-Tail Catalog:} With 39,113 training venues and 9.28\% unseen POIs in the test check-ins, interaction matrices are highly sparse.
-  \item \textbf{Cold-Start Tourists:} First-time visitors lack historical user embeddings and require session-based or constraint-driven recommendations.
+  \item \textbf{RQ1 (Paradigm Progression \& Statistical Significance):} Do spatial-temporal sequential Transformers and two-stage Learning-to-Rank (\texttt{ltr\_lgbm}) achieve statistically significant gains over classical baselines across 39,113-item full-catalog ranking and multiple random seeds?
+  \item \textbf{RQ2 (Feature \& Component Ablations):} How much do cyclical time, spatial-temporal deltas, and categories contribute inside \texttt{SASRec}, and which signals drive or hinder weighted \texttt{Hybrid} fusion?
+  \item \textbf{RQ3 (Stage-2 Calibration \& Recall@1 Recovery):} Why does per-query min-max weighted fusion degrade \texttt{Recall@1} relative to \texttt{SASRec} (0.0121 vs.\ 0.0259), and can rank-based fusion (RRF) or LambdaRank recover top-1 precision?
+  \item \textbf{RQ4 (Slices, Cold-Start & Beyond-Accuracy):} How do models behave across trail lengths, Manhattan vs.\ outer boroughs, unseen cold-start venues (8.89\% of test targets), and non-accuracy dimensions (Coverage, Novelty, ILD, Popularity Concentration)?
 \end{itemize}
 
-\section{Methodology}
-We implement six models under a unified \texttt{BaseRecommender} interface:
-\begin{enumerate}
-  \item \textbf{Global and Local Popularity (\texttt{popularity.py}):} Combines normalized $\log(1 + \text{pop}(v))$ with exponential spatial decay within $R = 3.0\text{ km}$ indexed by a Haversine \texttt{BallTree}.
-  \item \textbf{Collaborative Filtering BPR-MF (\texttt{cf\_bpr.py}):} Trains Bayesian Personalized Ranking matrix factorization ($d=64$, 50 iterations) on binary user-POI check-in matrices, with item-averaging fold-in for cold-start sessions.
-  \item \textbf{Content-Based TF-IDF + Spatial (\texttt{content\_based.py}):} Represents each venue via 4,096-dim bigram TF-IDF over category and name, builds recency-weighted ($0.7^{t-i}$) user profiles, and fuses cosine similarity with $\exp(-d/\sigma)$.
-  \item \textbf{Spatial-Temporal SASRec (\texttt{sequential.py}):} Encodes POI embeddings, category embeddings, cyclical time projections $(\sin/\cos\text{ hour}, \text{day-of-week})$, and $\log(1+\Delta\text{dist}), \log(1+\Delta\text{time})$ through 2 causal self-attention layers trained with sampled softmax ($K_{\text{neg}}=64$).
-  \item \textbf{CL4SRec Contrastive Sequential (\texttt{sequential\_cl.py}):} Augments trajectories with vectorized crop, mask, and local reorder operators and optimizes $\mathcal{L} = \mathcal{L}_{\text{rec}} + \lambda_{\text{cl}}\mathcal{L}_{\text{NT-Xent}}$ ($\lambda_{\text{cl}}=0.1$, $\tau=0.2$).
-  \item \textbf{Context-Aware Hybrid Reranker (\texttt{hybrid.py}):} Uses two-stage \texttt{BallTree} retrieval ($R=15\text{ km}$, unioned with sequential and CF candidates) and min-max normalized fusion tuned on the validation split:
-  \[
-    s(q, v) = 0.65\,\hat{s}_{\text{seq}}(q, v) + 0.05\,\hat{s}_{\text{cnt}}(q, v) + 0.15\,\hat{s}_{\text{cf}}(q, v) + 0.15\,e^{-d(q, v)/\sigma}.
-  \]
-\end{enumerate}
+%=============================================================================
+\section{Dataset, Exploratory Analysis, and Leakage Defense}
+%=============================================================================
 
-\section{System Architecture and Prototype Features}
-Figure~\ref{fig:arch} summarizes the modular pipeline (source diagram available in \texttt{docs/architecture.mmd}). Heavy neural training runs on CUDA (RTX 3060, 6~GB VRAM), while offline baselines, \texttt{BallTree} spatial indexing, FastAPI REST inference (\texttt{<150 ms}), and the React + Leaflet map interface run strictly on CPU.
+\subsection{Official Dataset Splits}
+We use the \texttt{tabular} configuration of \texttt{CRUISEResearchGroup/Massive-STEPS-New-York}, derived from Foursquare check-in trails in New York City. To ensure strict comparability and zero temporal or cross-split leakage, we preserve the official \texttt{train}, \texttt{validation}, and \texttt{test} splits without cross-split re-sampling. Table~\ref{tab:splits} summarizes the exact statistics after preprocessing sequences with length $\ge 2$.
 
-\begin{figure}[ht]
-  \centering
-  \fbox{\parbox{0.9\linewidth}{\centering
-  \textbf{End-to-End Architecture Summary}\\
-  HF Massive-STEPS (tabular) $\rightarrow$ Preprocess + Train-Only Mappings + BallTree\\
-  $\rightarrow$ CPU Baselines \& CUDA SASRec/CL4SRec $\rightarrow$ Validation-Tuned Hybrid Reranker\\
-  $\rightarrow$ FastAPI CPU Service (\texttt{/recommend}, \texttt{/pois/search}, \texttt{/users/sample})\\
-  $\rightarrow$ React + Leaflet Split-Screen Map UI (Returning \& Cold-Start Modes)
-  }}
-  \caption{Modular data, training, and serving architecture.}
-  \label{fig:arch}
-\end{figure}
-
-\section{Third-Party Datasets, Libraries, and Tools}
-\begin{itemize}
-  \item \textbf{Dataset:} \texttt{CRUISEResearchGroup/Massive-STEPS-New-York} (\texttt{tabular} config), derived from Foursquare Open Source Places check-in trails (train: 190,740 rows / 64,428 trails; validation: 27,201 rows / 9,204 trails; test: 54,427 rows / 18,409 trails).
-  \item \textbf{ML and Geospatial Stack:} PyTorch 2.6 (CUDA 12.4), \texttt{implicit} 0.7.3, \texttt{scikit-learn} (\texttt{BallTree}, \texttt{TfidfVectorizer}), \texttt{scipy}, \texttt{pandas}, \texttt{pyarrow}.
-  \item \textbf{Web Prototype Stack:} FastAPI, Uvicorn, Pydantic v2, React 18, Vite, Leaflet, \texttt{react-leaflet}, OpenStreetMap tiles.
-\end{itemize}
-
-\section{Challenges and Engineering Solutions}
-\begin{enumerate}
-  \item \textbf{Missing Coordinates and Venue Names (~7.2\% of check-ins):} While \texttt{latitude}, \texttt{longitude}, and \texttt{name} are missing in 13,806 train rows, \texttt{venue\_city\_latitude}, \texttt{venue\_city\_longitude}, and \texttt{venue\_category} have zero missing values and provide deterministic imputation without leaking split statistics.
-  \item \textbf{6 GB VRAM Budget for 39,113-Class Output Space:} Training full cross-entropy over 39,113 POIs risks memory spikes; combining \texttt{torch.amp.autocast("cuda")}, gradient accumulation ($128 \times 2$), and 64-negative sampled softmax keeps peak VRAM at \textbf{130.59~MB} (SASRec) and \textbf{219.53~MB} (CL4SRec).
-  \item \textbf{Pad-Safe Causal Attention Under Mixed Precision:} Left-padded short trails cause all keys in padding rows to be masked; retaining self-diagonal attention on padded query rows before zeroing output embeddings eliminates fp16 softmax \texttt{NaN}s.
-  \item \textbf{Low-Latency CPU Serving:} Two-stage \texttt{BallTree} candidate retrieval caps per-query scoring to $\le 800$ local venues, keeping live FastAPI CPU inference latency well below 150~ms.
-\end{enumerate}
-
-\section{Experimental Evaluation, Discussion, and Future Work}
-Table~\ref{tab:benchmark} presents full-ranking evaluation across all 18,409 test trails (8.89\% OOV target rate).
-
-\begin{table}[ht]
+\begin{table}[H]
 \centering
-\caption{Full-ranking offline benchmark on Massive-STEPS NYC test split (18,409 trails, 39,113 catalog POIs).}
-\label{tab:benchmark}
-\begin{tabular}{lccccccc}
+\caption{Summary statistics of the Massive-STEPS New York splits (\texttt{tabular} config).}
+\label{tab:splits}
+\begin{tabular}{lrrrrrr}
 \toprule
-Model & Recall@1 & Recall@5 & Recall@10 & NDCG@10 & MRR@10 & Coverage@10 & in-vocab R@10 \\
+Split & Check-ins & Trails ($\ge 2$) & Unique Users & Unique POIs & Unique Cats & OOV Target Rate \\
 \midrule
-Popularity & 0.0138 & 0.0425 & 0.0648 & 0.0355 & 0.0266 & 0.0184 & 0.0711 \\
-CF-BPR & 0.0169 & 0.0545 & 0.0859 & 0.0457 & 0.0335 & 0.2135 & 0.0943 \\
-Content-Based & 0.0022 & 0.0183 & 0.0294 & 0.0142 & 0.0095 & 0.8190 & 0.0323 \\
-Spatial-Temporal SASRec & \textbf{0.0259} & 0.1225 & 0.1626 & 0.0901 & 0.0674 & 0.3616 & 0.1785 \\
-CL4SRec & 0.0253 & 0.1225 & 0.1600 & 0.0890 & 0.0666 & 0.3537 & 0.1756 \\
-\textbf{Context-Aware Hybrid} & 0.0121 & \textbf{0.1467} & \textbf{0.1989} & \textbf{0.1006} & \textbf{0.0697} & 0.4297 & \textbf{0.2183} \\
+\texttt{train} & 190,740 & 64,428 & 6,917 & 39,113 & 569 & 0.00\% \\
+\texttt{validation} & 27,201 & 9,204 & 3,874 & 13,306 & 464 & 9.18\% \\
+\texttt{test} & 54,427 & 18,409 & 6,227 & 20,416 & 502 & 8.89\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\textbf{Key Findings:} Sequential modeling doubles \texttt{Recall@10} relative to CF-BPR ($0.1626$ vs.\ $0.0859$), while the Context-Aware Hybrid Reranker achieves the strongest overall \texttt{Recall@10} ($0.1989$, $+22.3\%$ over SASRec alone) and \texttt{NDCG@10} ($0.1006$) alongside broad catalog coverage ($0.4297$).
+\subsection{Exploratory Data Analysis Findings}
+Automated EDA (\texttt{src/data/download\_eda.py}) uncovered four structural properties that directly shaped our modeling pipeline:
+\begin{enumerate}
+  \item \textbf{Extreme Interaction Sparsity:} With 129,137 unique user-POI pairs across 6,917 users and 39,113 POIs, the training matrix density is only \textbf{0.048\%}.
+  \item \textbf{Short Trajectories:} Over 58.6\% of test trails (`10,798 / 18,409`) have length 2 (only 1 historical stop before the target), while only 10.95\% (`2,016`) have $\ge 5$ stops (Figure~\ref{fig:eda_dist}).
+  \item \textbf{High Spatial Concentration:} Activity density peaks sharply in Midtown and Lower Manhattan while extending into Brooklyn and Queens (Figure~\ref{fig:eda_spatial}).
+  \item \textbf{Co-occurring Missing Metadata:} Approximately \textbf{7.2\%} of check-ins (13,806 train; 2,017 val; 4,011 test) simultaneously lack \texttt{latitude}, \texttt{longitude}, and \texttt{name}, while 12.5\% lack \texttt{address}. Crucially, \texttt{venue\_city\_latitude}, \texttt{venue\_city\_longitude}, \texttt{venue\_category}, and \texttt{venue\_city} exhibit \textbf{0 missing values} across all splits.
+\end{enumerate}
 
-\textbf{Future Work:} Incorporating real-time venue opening hours, weather context, and multi-stop constrained itinerary routing (e.g., orienteering/TSP over predicted scores) would further strengthen practical tourist utility.
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.48\linewidth]{trajectory_length_dist.png}\hfill
+\includegraphics[width=0.48\linewidth]{top_categories.png}
+\caption{Left: Train trajectory length distribution (clipped at 30). Right: Top 20 POI categories in the training split.}
+\label{fig:eda_dist}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\linewidth]{spatial_heatmap.png}
+\caption{Spatial density heatmap of NYC training check-ins showing high concentration across Manhattan, Brooklyn, and Queens.}
+\label{fig:eda_spatial}
+\end{figure}
+
+\subsection{Leakage-Free Preprocessing and Feature Engineering}
+All preprocessing (\texttt{src/data/preprocess.py}) adheres to strict anti-leakage rules verified by automated unit tests (\texttt{tests/test\_data\_integrity.py}):
+\begin{itemize}
+  \item \textbf{Train-Only Vocabulary Mappings:} \texttt{user2idx}, \texttt{poi2idx}, and \texttt{cat2idx} are fit exclusively on \texttt{train}, reserving \texttt{0} for padding (\texttt{PAD}) and \texttt{1} for unseen entities (\texttt{OOV}). Unseen test users (0.06\% of test trails) and unseen test POIs (8.89\% of test targets; 4,608 unique venues) map deterministically to \texttt{1}.
+  \item \textbf{Deterministic Metadata Imputation:} Missing coordinates fall back to \texttt{venue\_city\_latitude/longitude}, missing names fall back to \texttt{"\{category\} (\{city\}) \#\{id\}"}, and exact coordinates are prioritized when deduplicating \texttt{poi\_metadata.parquet} (39,113 rows).
+  \item \textbf{Cyclical Temporal \& Spatial-Temporal Deltas:} Timestamps are sorted per \texttt{trail\_id}; hour-of-day ($h + m/60$) and day-of-week are encoded as $(\sin, \cos)$ pairs. Step-to-step Haversine distance $\Delta d$ and elapsed minutes $\Delta \tau \in [0, 10080]$ are transformed via $\log(1+x)$ for neural stability.
+  \item \textbf{Haversine BallTree Index:} A \texttt{scikit-learn} \texttt{BallTree} (\texttt{metric="haversine"}) over the 39,113 training POIs enables sub-millisecond radius candidate retrieval on CPU.
+\end{itemize}
+
+%=============================================================================
+\section{Methodology}
+%=============================================================================
+
+All eight implemented recommenders expose a unified \texttt{BaseRecommender} interface (\texttt{fit()}, \texttt{predict\_topk()}, \texttt{score\_candidates()}, \texttt{save()}, \texttt{load()}).
+
+\subsection{Classical CPU Baselines}
+\begin{enumerate}
+  \item \textbf{Global \& Local Popularity (\texttt{popularity.py}):} Combines normalized log-popularity $g(v) = \log(1+\text{pop}(v)) / \max_{v'} \log(1+\text{pop}(v'))$ with exponential decay within $R=3.0\text{ km}$ queried via \texttt{BallTree}:
+  \[
+    s_{\text{pop}}(q, v) = (1 - w) g(v) + w\,\mathbb{I}[d(q,v)\le R]\exp\!\left(-\frac{d(q,v)}{R}\right)g(v), \quad w=0.6.
+  \]
+  \item \textbf{BPR-MF Collaborative Filtering (\texttt{cf\_bpr.py}):} Trains Bayesian Personalized Ranking ($d=64$, $\text{lr}=0.05$, $\text{reg}=0.01$, 50 iterations via \texttt{implicit}) on the binary $(6919 \times 39115)$ user-POI CSR matrix. For unseen users, a fold-in representation averages \texttt{item\_factors} of known POIs in the active trail.
+  \item \textbf{Content-Based TF-IDF + Spatial (\texttt{content\_based.py}):} Constructs a 4,096-dimensional unigram/bigram TF-IDF matrix over venue category and name, builds L2-normalized recency-weighted profiles ($0.7^{L-1-i}$), and fuses cosine similarity with spatial proximity ($\sigma=2.0\text{ km}$): $s_{\text{cnt}}(q,v) = 0.6\cos(\mathbf{u},\mathbf{v}) + 0.4\exp(-d(q,v)/\sigma)$.
+\end{enumerate}
+
+\subsection{Deep Sequential & Contrastive Models (CUDA GPU)}
+\begin{enumerate}
+  \setcounter{enumi}{3}
+  \item \textbf{Spatial-Temporal SASRec (\texttt{sequential.py}):} A 2-layer, 2-head causal Transformer ($d=64$, $L_{\max}=50$, dropout 0.2) fusing left-padded embeddings:
+  \[
+    \mathbf{x}_t = \text{LN}\Big(\text{Drop}\big(\mathbf{e}^{\text{poi}}_{p_t} + 0.5\,\mathbf{e}^{\text{cat}}_{c_t} + 0.25\,W_{\tau}\mathbf{f}^{\text{time}}_t + 0.25\,W_{\delta}\mathbf{f}^{\text{delta}}_t + \mathbf{e}^{\text{pos}}_t\big)\Big).
+  \]
+  To respect the 6 GB VRAM ceiling across 39,113 venues, training uses \texttt{torch.amp.autocast("cuda")}, gradient accumulation ($128 \times 2$), 64-negative sampled softmax, and pad-safe causal masking (keeping the attention diagonal unmasked on padding rows before zeroing outputs so fp16 softmax never produces \texttt{NaN}). Peak VRAM is \textbf{130.59 MB}.
+  \item \textbf{CL4SRec Contrastive Learning (\texttt{sequential\_cl.py}):} Augments \texttt{SASRec} with a 2-layer projection head and symmetric NT-Xent loss ($\lambda_{\text{cl}}=0.1$, $\tau=0.2$) across two GPU-vectorized trajectory views (\texttt{crop} 0.6, \texttt{mask} 0.2, and Gaussian-jitter local \texttt{reorder}). Vectorizing augmentations via tensor gathers eliminates per-sample CPU-GPU synchronization stalls. Peak VRAM is \textbf{219.53 MB}.
+\end{enumerate}
+
+\subsection{Stage-2 Rerankers & Knowledge-Based Constraints (CPU)}
+\begin{enumerate}
+  \setcounter{enumi}{5}
+  \item \textbf{Weighted Hybrid Reranker (\texttt{hybrid.py}):} Stage 1 retrieves up to 500 \texttt{BallTree} candidates within $15.0\text{ km}$ unioned with Top-100 sequential and Top-50 CF candidates. Stage 2 applies per-query min-max normalization with weights tuned on 2,000 validation trails:
+  \[
+    s_{\text{hybrid}}(q,v) = 0.65\,\hat{s}_{\text{seq}} + 0.05\,\hat{s}_{\text{cnt}} + 0.15\,\hat{s}_{\text{cf}} + 0.15\,\exp(-d(q,v)/\sigma).
+  \]
+  \item \textbf{Reciprocal Rank Fusion (\texttt{hybrid\_rrf}):} Replaces min-max score scaling with rank consensus $\sum_m w_m / (k_{\text{rrf}} + 1 + r_m(v))$ ($k_{\text{rrf}}=20$) over the same candidate pool.
+  \item \textbf{Two-Stage LightGBM LambdaRank (\texttt{reranker\_ltr.py}):} Retrieves a candidate pool (`BallTree` top-400 within $15\text{ km}$ $\cup$ Top-100 \texttt{SASRec} $\cup$ Top-50 \texttt{CF-BPR}, achieving \textbf{46.34\% candidate recall} on validation) and scores 18 zero-leakage features per candidate: raw score and inverse rank ($1/(1+r)$) from \texttt{SASRec}, \texttt{CL4SRec}, \texttt{CF-BPR}, and \texttt{Content}; \texttt{Popularity} score; distance $d_{\text{km}}$ and $\exp(-d_{\text{km}}/2)$; $\log(1+\text{pop})$; category match with last stop; trail category affinity ratio; sequence length; known-user flag; and $(\sin/\cos)$ hour. Trained via \texttt{LGBMRanker(objective="lambdarank")} strictly on a 75\%/25\% split of \texttt{validation} queries (3,174 train groups / 1,091 early-stopping groups, best iteration 52), completely isolated from \texttt{test}.
+\end{enumerate}
+
+%=============================================================================
+\section{Experimental Protocol}
+%=============================================================================
+
+\begin{itemize}
+  \item \textbf{Full-Catalog Evaluation:} Every model ranks all 39,113 training POIs (no sampled-100 inflation) across all 18,409 test trails. Unseen test targets ($8.89\%$) count strictly as misses in overall metrics; \texttt{in\_vocab\_Recall@10} isolates known-venue accuracy.
+  \item \textbf{Multi-Seed Stability:} \texttt{cf\_bpr}, \texttt{sequential}, and \texttt{ltr\_lgbm} are trained and evaluated across three independent seeds ($42, 43, 44$) to report $\text{mean} \pm \text{std}$.
+  \item \textbf{Statistical Significance:} Per-query score differences on all 18,409 trails are tested using 5,000-resample paired bootstrap 95\% confidence intervals and two-sided Wilcoxon signed-rank tests with Holm-Bonferroni correction across six focal model pairs.
+  \item \textbf{Slices, Inductive Cold-Item & Beyond-Accuracy:} Models are audited across trail length (\texttt{short=2}, \texttt{medium=3--4}, \texttt{long>=5}), user history (\texttt{warm} vs.\ \texttt{cold}), geography (\texttt{Manhattan} vs.\ \texttt{outer boroughs}), metadata-only inductive ranking over the 4,608 unseen POIs (1,636 cold-item test queries), and \texttt{Novelty@10}, \texttt{ILD@10}, \texttt{Top1\% Pop Share}, and \texttt{LongTail Ratio}.
+\end{itemize}
+
+%=============================================================================
+\section{Experimental Results and Discussion}
+%=============================================================================
+
+\subsection{RQ1: Main Benchmark, Multi-Seed Stability & Significance}
+
+Table~\ref{tab:main_bench} and Figure~\ref{fig:main_bench} present the full-ranking test benchmark across all eight models. Table~\ref{tab:multiseed} confirms low variance across 3 seeds, and Table~\ref{tab:stats} reports paired significance tests.
+
+\begin{table}[H]
+\centering
+\caption{Full-ranking offline benchmark on Massive-STEPS NYC test split (18,409 trails, 39,113 catalog POIs).}
+\label{tab:main_bench}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Model & Recall@1 & Recall@5 & Recall@10 & NDCG@5 & NDCG@10 & MRR@10 & Cov@10 & In-Voc R@10 \\
+\midrule
+\texttt{popularity} & 0.0138 & 0.0425 & 0.0648 & 0.0283 & 0.0355 & 0.0266 & 0.0184 & 0.0711 \\
+\texttt{cf\_bpr} & 0.0169 & 0.0545 & 0.0859 & 0.0356 & 0.0457 & 0.0335 & 0.2135 & 0.0943 \\
+\texttt{content\_based} & 0.0022 & 0.0183 & 0.0294 & 0.0106 & 0.0142 & 0.0095 & \textbf{0.8190} & 0.0323 \\
+\texttt{sequential} (SASRec) & 0.0259 & 0.1225 & 0.1626 & 0.0771 & 0.0901 & 0.0674 & 0.3616 & 0.1785 \\
+\texttt{sequential\_cl} (CL4SRec) & 0.0253 & 0.1225 & 0.1600 & 0.0768 & 0.0890 & 0.0666 & 0.3537 & 0.1756 \\
+\texttt{hybrid} (Weighted) & 0.0121 & 0.1467 & 0.1989 & 0.0836 & 0.1006 & 0.0697 & 0.4297 & 0.2183 \\
+\texttt{hybrid\_rrf} (RRF) & 0.0148 & 0.1334 & 0.1740 & 0.0781 & 0.0913 & 0.0652 & 0.3729 & 0.1910 \\
+\textbf{\texttt{ltr\_lgbm} (LambdaRank)} & \textbf{0.0881} & \textbf{0.2022} & \textbf{0.2539} & \textbf{0.1473} & \textbf{0.1641} & \textbf{0.1361} & 0.4520 & \textbf{0.2787} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\linewidth]{benchmark_comparison.png}
+\caption{Offline benchmark comparison across all eight recommender models on the 18,409-trail test set.}
+\label{fig:main_bench}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Three-seed stability (seeds 42, 43, 44; $\text{mean} \pm \text{std}$) on the test split.}
+\label{tab:multiseed}
+\small
+\begin{tabular}{lccccc}
+\toprule
+Model & Recall@1 & Recall@5 & Recall@10 & NDCG@10 & MRR@10 \\
+\midrule
+\texttt{cf\_bpr} & $0.0166 \pm 0.0003$ & $0.0545 \pm 0.0001$ & $0.0868 \pm 0.0022$ & $0.0459 \pm 0.0008$ & $0.0336 \pm 0.0004$ \\
+\texttt{sequential} & $0.0268 \pm 0.0008$ & $0.1233 \pm 0.0008$ & $0.1605 \pm 0.0018$ & $0.0900 \pm 0.0002$ & $0.0678 \pm 0.0004$ \\
+\textbf{\texttt{ltr\_lgbm}} & $\mathbf{0.0884 \pm 0.0016}$ & $\mathbf{0.2014 \pm 0.0008}$ & $\mathbf{0.2537 \pm 0.0008}$ & $\mathbf{0.1638 \pm 0.0013}$ & $\mathbf{0.1359 \pm 0.0014}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Statistical significance tests on \texttt{NDCG@10} (5,000-resample paired bootstrap 95\% CI and Holm-adjusted Wilcoxon).}
+\label{tab:stats}
+\small
+\begin{tabular}{llrrrc}
+\toprule
+Model A vs.\ Model B & Metric & Mean Diff & 95\% Bootstrap CI & $p_{\text{Holm}}$ & Significant \\
+\midrule
+\texttt{ltr\_lgbm} vs.\ \texttt{hybrid} & NDCG@10 & +0.0634 & $[+0.0607, +0.0662]$ & $<10^{-100}$ & Yes \\
+\texttt{ltr\_lgbm} vs.\ \texttt{sequential} & NDCG@10 & +0.0739 & $[+0.0709, +0.0769]$ & $<10^{-100}$ & Yes \\
+\texttt{ltr\_lgbm} vs.\ \texttt{hybrid\_rrf} & NDCG@10 & +0.0727 & $[+0.0698, +0.0756]$ & $<10^{-100}$ & Yes \\
+\texttt{hybrid} vs.\ \texttt{sequential} & NDCG@10 & +0.0105 & $[+0.0083, +0.0126]$ & $1.70 \times 10^{-19}$ & Yes \\
+\texttt{sequential} vs.\ \texttt{sequential\_cl} & NDCG@10 & +0.0012 & $[-0.0004, +0.0027]$ & $0.1897$ & No \\
+\texttt{sequential} vs.\ \texttt{cf\_bpr} & NDCG@10 & +0.0445 & $[+0.0407, +0.0481]$ & $1.58 \times 10^{-126}$ & Yes \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Discussion (RQ1):} Relative to the random baseline over 39,113 POIs (`Recall@10 = 0.000256`), \texttt{ltr\_lgbm} achieves nearly a \textbf{992$\times$} lift (`0.2539`), predicting the exact next venue in the Top-10 for over 1 in 4 trajectories (`27.87%` in-vocabulary). All gains from \texttt{cf\_bpr} $\to$ \texttt{sequential} $\to$ \texttt{hybrid} $\to$ \texttt{ltr\_lgbm} are highly significant ($p_{\text{Holm}} < 10^{-18}$) and stable across seeds ($\text{std} \le 0.0016$). Notably, \texttt{CL4SRec} performs statistically equivalently to \texttt{SASRec} ($p_{\text{Holm}}=0.190$) because 58.6\% of NYC trails contain only 2 stops (prefix length 1), leaving minimal room for sequence cropping/masking augmentations.
+
+\subsection{RQ2: Hybrid Component and SASRec Feature Ablations}
+
+Table~\ref{tab:ablations} and Figure~\ref{fig:ablations} report controlled ablations for both \texttt{Hybrid} and \texttt{SASRec}.
+
+\begin{table}[H]
+\centering
+\caption{Controlled ablations for Weighted Hybrid (top) and Spatial-Temporal SASRec (bottom) on the test split.}
+\label{tab:ablations}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+Variant & Recall@1 & Recall@5 & Recall@10 & NDCG@10 & Cov@10 \\
+\midrule
+\texttt{hybrid\_full} & 0.0121 & 0.1467 & 0.1989 & 0.1006 & 0.4297 \\
+\texttt{hybrid\_no\_content} & \textbf{0.0191} & \textbf{0.1489} & \textbf{0.1995} & \textbf{0.1043} & 0.4280 \\
+\texttt{hybrid\_no\_spatial} & 0.0188 & 0.1449 & 0.1893 & 0.0996 & 0.3842 \\
+\texttt{hybrid\_no\_cf} & 0.0096 & 0.1255 & 0.1725 & 0.0869 & 0.4232 \\
+\texttt{hybrid\_no\_seq} & 0.0093 & 0.0996 & 0.1538 & 0.0728 & \textbf{0.5202} \\
+\texttt{hybrid\_uniform} & 0.0059 & 0.1145 & 0.1760 & 0.0811 & 0.4685 \\
+\midrule
+\texttt{sasrec\_full} (Cat+Time+Delta) & \textbf{0.0259} & 0.1225 & 0.1626 & 0.0901 & 0.3616 \\
+\texttt{sasrec\_no\_time} & 0.0237 & 0.1274 & 0.1671 & 0.0914 & 0.4015 \\
+\texttt{sasrec\_no\_spatial} & 0.0243 & 0.1299 & 0.1675 & \textbf{0.0923} & 0.3949 \\
+\texttt{sasrec\_id\_only} & 0.0191 & \textbf{0.1311} & \textbf{0.1720} & 0.0912 & \textbf{0.4372} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{ablation_chart.png}
+\caption{Hybrid component ablation (left) and SASRec feature ablation (right) on \texttt{NDCG@10} and scaled \texttt{Recall@1}.}
+\label{fig:ablations}
+\end{figure}
+
+\textbf{Discussion (RQ2):} In \texttt{Hybrid}, removing \texttt{sequential} causes the sharpest collapse (`NDCG@10` $0.1006 \to 0.0728$), followed by removing \texttt{cf} ($0.1006 \to 0.0869$). Conversely, removing the raw TF-IDF \texttt{content} branch (\texttt{hybrid\_no\_content}) \emph{improves} both \texttt{NDCG@10} ($0.1043$) and \texttt{Recall@1} ($0.0191$), revealing that uncalibrated TF-IDF similarity introduces noise on warm queries. Inside \texttt{SASRec}, context features (category, cyclical time, spatial-temporal deltas) boost \textbf{Recall@1 by +35.6\%} ($0.0191 \to 0.0259$), whereas \texttt{id\_only} allocates all 64 dimensions to venue identity and achieves slightly higher broad \texttt{Recall@10} ($0.1720$).
+
+\subsection{RQ3: Stage-2 Score Calibration & Feature Importance}
+Weighted \texttt{Hybrid} suffers a \texttt{Recall@1} drop ($0.0259 \to 0.0121$, $p_{\text{Holm}}=3.8 \times 10^{-35}$) because per-query min-max normalization can artificially push a nearby or locally popular CF candidate to $1.0$, overtaking SASRec's sharpest top-1 logit. Pure rank averaging (\texttt{hybrid\_rrf}) partially recovers \texttt{Recall@1} ($0.0148$) but sacrifices top-10 recall ($0.1740$). By contrast, \texttt{ltr\_lgbm} learns non-linear interactions between \emph{unnormalized} scores, within-pool ranks, and explicit spatial/category signals---lifting \texttt{Recall@1} to \textbf{0.0881} (+240\% over SASRec) and \texttt{NDCG@10} to \textbf{0.1641}. LightGBM gain importances confirm that rank and score signals complement geography: \texttt{cf\_rank\_inv} (32.1\%), \texttt{seq\_cl\_rank\_inv} (18.2\%), \texttt{cf\_score} (11.4\%), \texttt{seq\_rank\_inv} (10.7\%), \texttt{dist\_km} (6.4\%), \texttt{spatial\_prox} (5.9\%), \texttt{content\_rank\_inv} (4.8\%), and \texttt{log\_train\_pop} (2.7\%).
+
+\subsection{RQ4: Slice Evaluation, Inductive Cold-Item & Beyond-Accuracy}
+
+\begin{table}[H]
+\centering
+\caption{Slice evaluation (\texttt{NDCG@10} / \texttt{Recall@10}) across trajectory length, user history, and NYC boroughs.}
+\label{tab:slices}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+Slice ($n$ queries) & \texttt{cf\_bpr} & \texttt{sequential} & \texttt{hybrid} & \texttt{ltr\_lgbm} & \texttt{ltr} R@10 \\
+\midrule
+\texttt{short\_trail} ($len=2$, $n=10,798$) & 0.0466 & 0.0854 & 0.0958 & \textbf{0.1579} & 0.2380 \\
+\texttt{medium\_trail} ($len=3\text{--}4$, $n=5,595$) & 0.0481 & 0.0866 & 0.1007 & \textbf{0.1619} & 0.2597 \\
+\texttt{long\_trail} ($len\ge 5$, $n=2,016$) & 0.0341 & 0.1252 & 0.1261 & \textbf{0.2031} & 0.3229 \\
+\texttt{warm\_user} ($n=18,398$) & 0.0457 & 0.0902 & 0.1007 & \textbf{0.1642} & 0.2540 \\
+\texttt{cold\_user} ($n=11$) & 0.0000 & 0.0000 & 0.0000 & 0.0000 & 0.0000 \\
+\texttt{manhattan} ($n=13,891$) & 0.0450 & 0.0751 & 0.0878 & \textbf{0.1448} & 0.2242 \\
+\texttt{outer\_boroughs} ($n=4,518$) & 0.0476 & 0.1364 & 0.1401 & \textbf{0.2233} & 0.3453 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\linewidth]{slice_performance.png}
+\caption{NDCG@10 across trajectory length, cold-user, and geographic NYC slices.}
+\label{fig:slices}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Left: Metadata-only inductive ranking over 4,608 unseen test POIs (1,636 cold-item queries). Right: Beyond-accuracy audit across all 18,409 test queries.}
+\label{tab:cold_beyond}
+\small
+\begin{minipage}[t]{0.48\linewidth}
+\centering
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Inductive Cold-Item & R@10 & NDCG@10 & Cov@10 \\
+\midrule
+\texttt{random} & 0.0024 & 0.0015 & 0.9698 \\
+\texttt{content\_only} & 0.0324 & 0.0179 & 0.6632 \\
+\texttt{local\_cat\_pop} & 0.1883 & 0.1060 & 0.6970 \\
+\texttt{ind\_cnt\_spatial} & 0.1925 & 0.0969 & \textbf{0.9076} \\
+\textbf{\texttt{spatial\_only}} & \textbf{0.2176} & \textbf{0.1220} & 0.8867 \\
+\bottomrule
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\linewidth}
+\centering
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Model & Nov@10 & ILD@10 & Top1\% & Tail \\
+\midrule
+\texttt{popularity} & 9.72 & 0.9285 & 0.9081 & 0.000 \\
+\texttt{cf\_bpr} & 13.19 & 0.9316 & 0.2132 & 0.119 \\
+\texttt{content\_based} & \textbf{15.55} & 0.3630 & \textbf{0.0484} & \textbf{0.626} \\
+\texttt{sequential} & 11.82 & 0.9285 & 0.5066 & 0.080 \\
+\texttt{hybrid} & 12.49 & 0.9112 & 0.3825 & 0.118 \\
+\textbf{\texttt{ltr\_lgbm}} & 12.51 & \textbf{0.9343} & 0.3878 & 0.128 \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\linewidth]{accuracy_vs_novelty.png}
+\caption{Accuracy (\texttt{NDCG@10}) vs.\ Novelty (\texttt{Novelty@10}) trade-off, with bubble area proportional to \texttt{Coverage@10}.}
+\label{fig:acc_nov}
+\end{figure}
+
+\textbf{Discussion (RQ4):} Performance scales monotonically with history length (\texttt{ltr\_lgbm} reaches `NDCG@10 = 0.2031` and `Recall@10 = 0.3229` on `long_trail`). Outer boroughs (`0.2233` NDCG@10) are substantially easier to predict than dense Midtown Manhattan (`0.1448`), where thousands of competing venues cluster within blocks. On the 1,636 cold-item targets, geographic proximity (\texttt{spatial\_only}) achieves `Recall@10 = 0.2176` (89$\times$ random), underscoring that spatial distance dominates new-venue discovery. Finally, \texttt{ltr\_lgbm} improves both accuracy and beyond-accuracy balance: compared to \texttt{popularity} (90.81\% top-1\% bias, 0\% long-tail) and \texttt{SASRec} (50.66\% top-1\%, 7.98\% long-tail), \texttt{ltr\_lgbm} cuts top-1\% concentration to 38.78\%, raises long-tail ratio to 12.83\%, and achieves the highest category diversity (\texttt{ILD@10 = 0.9343}).
+
+\subsection{Qualitative Case Studies}
+From \texttt{artifacts/experiments/case\_studies.json}, we inspect two real Manhattan/NYC test trajectories:
+\begin{itemize}
+  \item \textbf{Success Case (\texttt{trail\_id=2013\_1024340}, user 42877):} Following 9 stops including \emph{Brooklyn-Queens Expressway}, \emph{Popeyes Louisiana Kitchen}, \emph{Lounge 18}, and \emph{Natalie Bakery}, the ground-truth next stop is \emph{JP Bridal Wedding Gowns (Bridal Shop)}. \texttt{popularity} suggests generic landmarks (\emph{Manhattan Bridge}, \emph{Chinatown}), \texttt{sequential} repeats \emph{Natalie Bakery} at \#1, \texttt{hybrid} ranks the target at \#2, while \texttt{ltr\_lgbm} ranks the exact target at \textbf{\#1} by combining sequential, CF, and spatial rank signals.
+  \item \textbf{Error Case (\texttt{trail\_id=2013\_1014086}, user 42445):} After visiting \emph{The Pulp \& The Bean} (Cafe), \emph{Artichoke Basille's Pizza}, \emph{STORY}, \emph{Reed Space}, and \emph{Kashkaval Cheese Market} (Wine Bar), the user checks into \emph{Industry Bar} (Gay Bar). \texttt{ltr\_lgbm} predicts \emph{Times Square}, \emph{Artichoke Basille's Pizza}, and \emph{Brooklyn Museum}, while \texttt{hybrid} predicts nearby Midtown restaurants (\emph{The Palm}, \emph{Butter Midtown}). Without explicit nightlife/opening-hour signals, models struggle to distinguish evening bar transitions from general Midtown dining/landmarks.
+\end{itemize}
+
+%=============================================================================
+\section{System Architecture, Web Prototype & Software Verification}
+%=============================================================================
+
+The prototype enforces strict device scoping: deep neural training runs on CUDA (RTX 3060, 6 GB VRAM), whereas all baselines, \texttt{BallTree} spatial indexing, \texttt{ltr\_lgbm}, and live web serving run strictly on **CPU** (`map_location="cpu"`, `model.eval()`, `torch.no_grad()`).
+\begin{itemize}
+  \item \textbf{FastAPI CPU Backend (\texttt{app/backend/}):} Exposes \texttt{/health}, \texttt{/pois/search}, \texttt{/pois/nearby} (for map-click venue discovery), \texttt{/pois/categories}, \texttt{/users/sample}, and \texttt{/recommend} across all 8 models with startup warmup and optional greedy MMR diversification (\texttt{diversity\_lambda}). Live inference stays below \textbf{150 ms} (p95 $< 150\text{ ms}$) across all 8 models.
+  \item \textbf{React + Leaflet Frontend (\texttt{app/frontend/}):} Split-screen OpenStreetMap interface supporting Returning Tourist replay (with ground-truth reveal) and Cold-Start Tourist itinerary construction (autocomplete with subdued venue addresses + \texttt{Locate} preview + map-click nearby venue picker + \texttt{Scores} explanation modal + collapsible constraints with MMR diversity slider).
+  \item \textbf{Automated Verification:} Comprehensive \texttt{pytest} suite (\texttt{tests/test\_api.py}, \texttt{tests/test\_data\_integrity.py}, \texttt{tests/test\_models.py}) validates zero cross-split leakage, train-only mappings, \texttt{BallTree} exactness against brute-force Haversine, active-only negative sampling, checkpoint save/load equivalence, MMR diversity behavior, and $<150\text{ ms}$ API latency.
+\end{itemize}
+
+%=============================================================================
+\section{Limitations, Ethical Considerations, and Future Work}
+%=============================================================================
+
+\begin{enumerate}
+  \item \textbf{Cold-Item Integration into End-to-End Serving:} While Section~5.4 demonstrates 0.2176 inductive \texttt{Recall@10} on unseen POIs, live serving currently indexes the 39,113 training POIs; integrating an inductive metadata encoder would allow seamless ranking of newly opened venues.
+  \item \textbf{Dynamic Real-Time Context:} Incorporating live weather, transit disruptions, and venue opening hours would address evening/nightlife failure modes such as Case Study 2.
+  \item \textbf{Multi-Stop Itinerary Routing:} Extending single-step $p_{t+1}$ prediction to constrained orienteering over predicted scores would enable full-day tourist route planning.
+  \item \textbf{Privacy:} Production deployment of trajectory recommenders must anonymize session identifiers, avoid persistent storage of home/work GPS anchors, and treat cold-start paths ephemerally.
+\end{enumerate}
+
+\begin{thebibliography}{9}
+\bibitem{steps} CRUISEResearchGroup, \emph{Massive-STEPS-New-York: Large-Scale Spatio-Temporal Tourist Check-in Trajectories}, Hugging Face Datasets.
+\bibitem{sasrec} W.-C. Kang and J. McAuley, ``Self-Attentive Sequential Recommendation,'' \emph{IEEE ICDM}, 2018.
+\bibitem{cl4srec} X. Xie et al., ``Contrastive Learning for Sequential Recommendation,'' \emph{IEEE ICDE}, 2022.
+\bibitem{bpr} S. Rendle et al., ``BPR: Bayesian Personalized Ranking from Implicit Feedback,'' \emph{UAI}, 2009.
+\bibitem{lambdarank} C. J. C. Burges, ``From RankNet to LambdaRank to LambdaMART: An Overview,'' Microsoft Research Technical Report, 2010.
+\bibitem{eval} W. Krichene and S. Rendle, ``On Sampled Metrics for Item Recommendation,'' \emph{ACM KDD}, 2020.
+\end{thebibliography}
 
 \end{document}

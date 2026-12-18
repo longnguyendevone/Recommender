@@ -17,3 +17,24 @@ content_based:
   spatial_sigma_km: 2.0
   category_weight: 0.6
   spatial_weight: 0.4
+
+transition_graph:
+  alpha: 0.5
+  beta: 0.35
+  max_out_edges: 200
+  spatial_sigma_km: 2.0
+
+lightgcl:
+  embed_dim: 64
+  num_layers: 2
+  svd_q: 16
+  cl_weight: 0.02
+  temperature: 0.2
+  reg_weight: 0.0001
+  dropout: 0.05
+  num_negatives: 16
+  batch_size: 1024
+  epochs: 35
+  lr: 0.003
+  patience: 6
+  device: "cuda"

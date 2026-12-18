@@ -89,6 +89,9 @@ class SpatialTemporalSASRec(nn.Module):
         num_heads: int = 2,
         num_layers: int = 2,
         dropout: float = 0.2,
+        use_cat: bool = True,
+        use_time: bool = True,
+        use_delta: bool = True,
     ) -> None:
         super().__init__()
         self.num_pois = int(num_pois)
@@ -98,6 +101,9 @@ class SpatialTemporalSASRec(nn.Module):
         self.num_heads = int(num_heads)
         self.num_layers = int(num_layers)
         self.dropout_p = float(dropout)
+        self.use_cat = bool(use_cat)
+        self.use_time = bool(use_time)
+        self.use_delta = bool(use_delta)
 
         self.poi_emb = nn.Embedding(self.num_pois, self.embed_dim, padding_idx=0)
         self.cat_emb = nn.Embedding(self.num_cats, self.embed_dim, padding_idx=0)
@@ -139,13 +145,13 @@ class SpatialTemporalSASRec(nn.Module):
         valid_mask = poi_seq != 0
         positions = torch.arange(seq_len, device=poi_seq.device).unsqueeze(0).expand(bsz, -1)
 
-        x = (
-            self.poi_emb(poi_seq)
-            + 0.5 * self.cat_emb(cat_seq)
-            + 0.25 * self.time_proj(time_feats)
-            + 0.25 * self.delta_proj(delta_feats)
-            + self.pos_emb(positions)
-        )
+        x = self.poi_emb(poi_seq) + self.pos_emb(positions)
+        if self.use_cat:
+            x = x + 0.5 * self.cat_emb(cat_seq)
+        if self.use_time:
+            x = x + 0.25 * self.time_proj(time_feats)
+        if self.use_delta:
+            x = x + 0.25 * self.delta_proj(delta_feats)
         x = self.emb_norm(self.emb_drop(x)) * valid_mask.unsqueeze(-1).to(x.dtype)
         for blk in self.blocks:
             x = blk(x, valid_mask)
@@ -183,6 +189,9 @@ class SequentialRecommender(BaseRecommender):
         weight_decay: float = 1e-4,
         patience: int = 4,
         seed: int = 42,
+        use_cat: bool = True,
+        use_time: bool = True,
+        use_delta: bool = True,
     ) -> None:
         self.max_seq_len = int(max_seq_len)
         self.embed_dim = int(embed_dim)
@@ -198,6 +207,9 @@ class SequentialRecommender(BaseRecommender):
         self.weight_decay = float(weight_decay)
         self.patience = int(patience)
         self.seed = int(seed)
+        self.use_cat = bool(use_cat)
+        self.use_time = bool(use_time)
+        self.use_delta = bool(use_delta)
 
         if device == "cuda" and not torch.cuda.is_available():
             self.device = torch.device("cpu")
@@ -221,6 +233,9 @@ class SequentialRecommender(BaseRecommender):
             num_heads=self.num_heads,
             num_layers=self.num_layers,
             dropout=self.dropout,
+            use_cat=self.use_cat,
+            use_time=self.use_time,
+            use_delta=self.use_delta,
         ).to(self.device)
 
     def _compute_rec_loss(
@@ -510,6 +525,9 @@ class SequentialRecommender(BaseRecommender):
                 "weight_decay": self.weight_decay,
                 "patience": self.patience,
                 "seed": self.seed,
+                "use_cat": self.use_cat,
+                "use_time": self.use_time,
+                "use_delta": self.use_delta,
             },
             "num_pois": self.num_pois,
             "num_cats": self.num_cats,

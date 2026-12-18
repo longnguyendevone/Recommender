@@ -1,14 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { searchPois } from "../api/client";
-
-const MODEL_OPTIONS = [
-  { value: "hybrid", label: "Context-Aware Hybrid (Best)" },
-  { value: "sequential_cl", label: "Sequential + Contrastive (CL4SRec)" },
-  { value: "sequential", label: "Spatial-Temporal SASRec" },
-  { value: "content_based", label: "Content-Based (TF-IDF + Spatial)" },
-  { value: "cf_bpr", label: "Collaborative Filtering (BPR-MF)" },
-  { value: "popularity", label: "Local & Global Popularity" },
-];
+import { MODEL_OPTIONS, getModelMeta } from "../constants/models";
 
 export default function ControlSidebar({
   mode,
@@ -42,6 +34,8 @@ export default function ControlSidebar({
   onToggleCategory,
   topK,
   onTopKChange,
+  diversityLambda,
+  onDiversityChange,
   onRunRecommend,
   loading,
 }) {
@@ -69,10 +63,12 @@ export default function ControlSidebar({
     return () => clearTimeout(timer);
   }, [queryText, mode]);
 
+  const selectedModelMeta = getModelMeta(model);
+
   const filterSummary = `${maxDistanceKm.toFixed(1)} km | ${String(hourOfDay).padStart(
     2,
     "0"
-  )}:00 | Top ${topK} | ${
+  )}:00 | Top ${topK} | Div ${diversityLambda.toFixed(1)} | ${
     selectedCategories.length === 0
       ? "All categories"
       : `${selectedCategories.length} cat`
@@ -349,6 +345,9 @@ export default function ControlSidebar({
           {loading ? "Running..." : "Recommend"}
         </button>
       </div>
+      {selectedModelMeta.description && (
+        <div className="model-desc">{selectedModelMeta.description}</div>
+      )}
 
       <div className="collapsible-box">
         <button
@@ -397,19 +396,37 @@ export default function ControlSidebar({
               </div>
             </div>
 
-            <div>
-              <label className="section-label" htmlFor="hour-select">
-                Time of Day ({String(hourOfDay).padStart(2, "0")}:00)
-              </label>
-              <input
-                id="hour-select"
-                type="range"
-                min="0"
-                max="23"
-                step="1"
-                value={hourOfDay}
-                onChange={(e) => onHourChange(parseInt(e.target.value, 10))}
-              />
+            <div className="grid-two">
+              <div>
+                <label className="section-label" htmlFor="hour-select">
+                  Time of Day ({String(hourOfDay).padStart(2, "0")}:00)
+                </label>
+                <input
+                  id="hour-select"
+                  type="range"
+                  min="0"
+                  max="23"
+                  step="1"
+                  value={hourOfDay}
+                  onChange={(e) => onHourChange(parseInt(e.target.value, 10))}
+                />
+              </div>
+              <div>
+                <label className="section-label" htmlFor="diversity-slider">
+                  MMR Diversity ({diversityLambda.toFixed(1)})
+                </label>
+                <input
+                  id="diversity-slider"
+                  type="range"
+                  min="0.0"
+                  max="0.8"
+                  step="0.1"
+                  value={diversityLambda}
+                  onChange={(e) =>
+                    onDiversityChange(parseFloat(e.target.value))
+                  }
+                />
+              </div>
             </div>
 
             <div>

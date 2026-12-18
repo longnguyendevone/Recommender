@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { getModelMeta, getRoutingLabel } from "../constants/models";
 
 function ScoreBar({ label, value, colorClass }) {
   const pct = Math.max(0, Math.min(100, Math.round((value || 0) * 100)));
@@ -21,8 +22,17 @@ export default function RecommendationList({
   recommendations,
   selectedRec,
   onSelectRec,
+  critique,
+  excludedCount = 0,
+  onApplyCritique,
+  onDismissRec,
+  onResetCritiques,
 }) {
   const [modalRec, setModalRec] = useState(null);
+
+  const hasActiveFeedback = Boolean(critique) || excludedCount > 0;
+
+  const modelMeta = responseMeta ? getModelMeta(responseMeta.model_used) : null;
 
   return (
     <div className="rec-panel">
@@ -30,7 +40,18 @@ export default function RecommendationList({
         <h2>Top-K Recommendations</h2>
         {responseMeta && (
           <div className="meta-badges">
-            <span className="badge badge-model">{responseMeta.model_used}</span>
+            <span className="badge badge-model" title={modelMeta.label}>
+              {modelMeta.badge}
+            </span>
+            {responseMeta.routing_mode &&
+              responseMeta.routing_mode !== "direct_model" && (
+                <span
+                  className="badge badge-route"
+                  title={responseMeta.routing_mode}
+                >
+                  {getRoutingLabel(responseMeta.routing_mode)}
+                </span>
+              )}
             <span className="badge badge-time">
               {responseMeta.inference_time_ms} ms
             </span>
@@ -40,6 +61,31 @@ export default function RecommendationList({
           </div>
         )}
       </div>
+
+      {responseMeta && responseMeta.constraint_relaxed && responseMeta.repair_proposal && (
+        <div className="repair-banner">
+          <strong>Repair Proposal:</strong> {responseMeta.repair_proposal}
+        </div>
+      )}
+
+      {hasActiveFeedback && (
+        <div className="feedback-bar">
+          <span>
+            {critique
+              ? `Critique: ${critique.type.replace("_", " ")} (${critique.poiName})`
+              : ""}
+            {critique && excludedCount > 0 ? " | " : ""}
+            {excludedCount > 0 ? `${excludedCount} dismissed` : ""}
+          </span>
+          <button
+            type="button"
+            className="btn-link"
+            onClick={onResetCritiques}
+          >
+            Reset
+          </button>
+        </div>
+      )}
 
       {recommendations.length === 0 ? (
         <div className="empty-state">
@@ -80,7 +126,7 @@ export default function RecommendationList({
                       e.stopPropagation();
                       setModalRec(rec);
                     }}
-                    title="View recommender score breakdown"
+                    title="View TreeSHAP drivers, scores, and critiquing options"
                   >
                     Scores
                   </button>
@@ -125,6 +171,25 @@ export default function RecommendationList({
 
             <div className="score-modal-exp">{modalRec.explanation}</div>
 
+            {modalRec.top_factors && modalRec.top_factors.length > 0 && (
+              <div className="shap-box">
+                <div className="shap-title">Top TreeSHAP Drivers</div>
+                {modalRec.top_factors.map((f) => (
+                  <div key={f.feature} className="shap-row">
+                    <span className="shap-label">{f.label}</span>
+                    <span
+                      className={
+                        f.contribution >= 0 ? "shap-val pos" : "shap-val neg"
+                      }
+                    >
+                      {f.contribution >= 0 ? "+" : ""}
+                      {f.contribution.toFixed(3)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
             <div className="score-modal-bars">
               <ScoreBar
                 label="Sequential"
@@ -137,7 +202,7 @@ export default function RecommendationList({
                 colorClass="fill-cnt"
               />
               <ScoreBar
-                label="CF-BPR"
+                label="Graph/CF"
                 value={modalRec.score_breakdown.cf}
                 colorClass="fill-cf"
               />
@@ -147,6 +212,64 @@ export default function RecommendationList({
                 colorClass="fill-geo"
               />
             </div>
+
+            {onApplyCritique && onDismissRec && (
+              <div className="critique-strip">
+                <div className="shap-title">Interactive Critiquing</div>
+                <div className="critique-actions">
+                  <button
+                    type="button"
+                    className="btn-mini"
+                    onClick={() => {
+                      onApplyCritique("closer", modalRec);
+                      setModalRec(null);
+                    }}
+                  >
+                    Closer
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-mini"
+                    onClick={() => {
+                      onApplyCritique("more_novel", modalRec);
+                      setModalRec(null);
+                    }}
+                  >
+                    More Novel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-mini"
+                    onClick={() => {
+                      onApplyCritique("different_category", modalRec);
+                      setModalRec(null);
+                    }}
+                  >
+                    Diff Category
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-mini"
+                    onClick={() => {
+                      onApplyCritique("similar_vibe", modalRec);
+                      setModalRec(null);
+                    }}
+                  >
+                    Similar Vibe
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-mini btn-dismiss"
+                    onClick={() => {
+                      onDismissRec(modalRec.poi_id);
+                      setModalRec(null);
+                    }}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="score-modal-footer">
               <button

@@ -106,6 +106,7 @@ body,
   border-radius: 6px;
   font-size: 0.83rem;
   background: #ffffff;
+  text-overflow: ellipsis;
 }
 
 .search-wrap {
@@ -359,6 +360,14 @@ body,
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+}
+
+.model-desc {
+  font-size: 0.72rem;
+  color: #64748b;
+  line-height: 1.35;
+  margin-top: -4px;
 }
 
 .btn-primary {
@@ -501,6 +510,92 @@ body,
 .badge-cold {
   background: #ffedd5;
   color: #9a3412;
+}
+
+.badge-route {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.repair-banner {
+  font-size: 0.75rem;
+  color: #92400e;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  border-radius: 7px;
+  padding: 7px 9px;
+}
+
+.feedback-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: #1e40af;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 7px;
+  padding: 6px 9px;
+}
+
+.shap-box,
+.critique-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.shap-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #334155;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.shap-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.74rem;
+}
+
+.shap-label {
+  color: #334155;
+}
+
+.shap-val {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.shap-val.pos {
+  color: #15803d;
+}
+
+.shap-val.neg {
+  color: #b91c1c;
+}
+
+.critique-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.btn-dismiss {
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.btn-dismiss:hover {
+  background: #fef2f2;
 }
 
 .empty-state {

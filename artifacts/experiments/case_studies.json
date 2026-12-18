@@ -1,0 +1,234 @@
+{
+  "success_case": {
+    "trail_id": "2013_1024340",
+    "user_id": 42877,
+    "history_stops": [
+      {
+        "poi_idx": 6519,
+        "name": "Brooklyn-Queens Expressway",
+        "category": "Road"
+      },
+      {
+        "poi_idx": 13521,
+        "name": "Gowanus Expressway",
+        "category": "Road"
+      },
+      {
+        "poi_idx": 14629,
+        "name": "Popeyes Louisiana Kitchen",
+        "category": "Fried Chicken Joint"
+      },
+      {
+        "poi_idx": 30550,
+        "name": "wreckmobile",
+        "category": "Moving Target"
+      },
+      {
+        "poi_idx": 13372,
+        "name": "Lounge 18",
+        "category": "Bar"
+      },
+      {
+        "poi_idx": 30550,
+        "name": "wreckmobile",
+        "category": "Moving Target"
+      },
+      {
+        "poi_idx": 30550,
+        "name": "wreckmobile",
+        "category": "Moving Target"
+      },
+      {
+        "poi_idx": 6519,
+        "name": "Brooklyn-Queens Expressway",
+        "category": "Road"
+      },
+      {
+        "poi_idx": 13894,
+        "name": "Natalie Bakery (\u86cb\u5854\u738b)",
+        "category": "Bakery"
+      }
+    ],
+    "ground_truth": {
+      "poi_idx": 11352,
+      "name": "JP Bridal Wedding Gowns Bridesmaids Dresses by JPcollections.com",
+      "category": "Bridal Shop"
+    },
+    "top3_predictions": {
+      "popularity": [
+        {
+          "poi_idx": 4915,
+          "name": "MTA Subway - Manhattan Bridge (B/D/N/Q)",
+          "category": "Metro Station"
+        },
+        {
+          "poi_idx": 9773,
+          "name": "Chinatown",
+          "category": "Neighborhood"
+        },
+        {
+          "poi_idx": 4041,
+          "name": "Brooklyn Bridge",
+          "category": "Bridge"
+        }
+      ],
+      "sequential": [
+        {
+          "poi_idx": 13894,
+          "name": "Natalie Bakery (\u86cb\u5854\u738b)",
+          "category": "Bakery"
+        },
+        {
+          "poi_idx": 17606,
+          "name": "30 Broad Street",
+          "category": "Building"
+        },
+        {
+          "poi_idx": 3414,
+          "name": "Staten Island Mall",
+          "category": "Shopping Mall"
+        }
+      ],
+      "hybrid": [
+        {
+          "poi_idx": 13894,
+          "name": "Natalie Bakery (\u86cb\u5854\u738b)",
+          "category": "Bakery"
+        },
+        {
+          "poi_idx": 11352,
+          "name": "JP Bridal Wedding Gowns Bridesmaids Dresses by JPcollections.com",
+          "category": "Bridal Shop"
+        },
+        {
+          "poi_idx": 33428,
+          "name": "Cutting Board",
+          "category": "Restaurant"
+        }
+      ],
+      "ltr_lgbm": [
+        {
+          "poi_idx": 11352,
+          "name": "JP Bridal Wedding Gowns Bridesmaids Dresses by JPcollections.com",
+          "category": "Bridal Shop"
+        },
+        {
+          "poi_idx": 29045,
+          "name": "Home (private) (Bensonhurst) #35395",
+          "category": "Home (private)"
+        },
+        {
+          "poi_idx": 13797,
+          "name": "Ooki Sushi",
+          "category": "Sushi Restaurant"
+        }
+      ]
+    }
+  },
+  "error_case": {
+    "trail_id": "2013_1014086",
+    "user_id": 42445,
+    "history_stops": [
+      {
+        "poi_idx": 7353,
+        "name": "The Pulp & The Bean",
+        "category": "Caf\u00e9"
+      },
+      {
+        "poi_idx": 18815,
+        "name": "Artichoke Basille's Pizza",
+        "category": "Pizza Place"
+      },
+      {
+        "poi_idx": 27777,
+        "name": "STORY",
+        "category": "Miscellaneous Shop"
+      },
+      {
+        "poi_idx": 4875,
+        "name": "Reed Space",
+        "category": "Boutique"
+      },
+      {
+        "poi_idx": 2978,
+        "name": "Kashkaval Cheese Market",
+        "category": "Wine Bar"
+      }
+    ],
+    "ground_truth": {
+      "poi_idx": 19760,
+      "name": "Industry Bar",
+      "category": "Gay Bar"
+    },
+    "top3_predictions": {
+      "popularity": [
+        {
+          "poi_idx": 2454,
+          "name": "Times Square",
+          "category": "Plaza"
+        },
+        {
+          "poi_idx": 1398,
+          "name": "New York Penn Station",
+          "category": "Train Station"
+        },
+        {
+          "poi_idx": 1373,
+          "name": "Grand Central Terminal",
+          "category": "Train Station"
+        }
+      ],
+      "sequential": [
+        {
+          "poi_idx": 2978,
+          "name": "Kashkaval Cheese Market",
+          "category": "Wine Bar"
+        },
+        {
+          "poi_idx": 1748,
+          "name": "Apple Fifth Avenue",
+          "category": "Electronics Store"
+        },
+        {
+          "poi_idx": 1398,
+          "name": "New York Penn Station",
+          "category": "Train Station"
+        }
+      ],
+      "hybrid": [
+        {
+          "poi_idx": 2978,
+          "name": "Kashkaval Cheese Market",
+          "category": "Wine Bar"
+        },
+        {
+          "poi_idx": 711,
+          "name": "The Palm - Palm West",
+          "category": "Steakhouse"
+        },
+        {
+          "poi_idx": 701,
+          "name": "Butter Midtown",
+          "category": "New American Restaurant"
+        }
+      ],
+      "ltr_lgbm": [
+        {
+          "poi_idx": 1856,
+          "name": "Saatchi & Saatchi",
+          "category": "Office"
+        },
+        {
+          "poi_idx": 17375,
+          "name": "Shake Shack",
+          "category": "Burger Joint"
+        },
+        {
+          "poi_idx": 2454,
+          "name": "Times Square",
+          "category": "Plaza"
+        }
+      ]
+    }
+  }
+}

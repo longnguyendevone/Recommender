@@ -209,4 +209,24 @@ Create a timed 15-minute presentation outline structured for a 2-to-4 student te
 ---
 
 ## Execution Instruction
-Proceed sequentially through **Phases 1 through 7**. After each phase, run its verification checks and summarize created files and test outputs before moving forward.
+Proceed sequentially through **Phases 1 through 11**. After each phase, run its verification checks and summarize created files and test outputs before moving forward.
+
+---
+
+# Execution Specification: Phases 8 to 11 (Peer-Parity Upgrades)
+
+## Phase 8: Stage-2 Reranking (`hybrid_rrf`, `ltr_lgbm`) & Hybrid Ablations
+- Install `lightgbm>=4.3` and add `src/models/reranker_ltr.py` (`LightGBMReranker`) trained via `LGBMRanker(objective="lambdarank")` strictly on validation splits using 18 zero-leakage features (`seq`, `seq_cl`, `cf`, `content`, `popularity`, ranks, spatial distance/proximity, category continuity, trail length, known-user indicator, cyclical hour).
+- Add Reciprocal Rank Fusion (`hybrid_rrf`) and component ablation helpers (`no_seq`, `no_cf`, `no_content`, `no_spatial`, `uniform`) in `src/models/hybrid.py`.
+
+## Phase 9: SASRec Feature Ablations, 3-Seed Stability & Inductive Cold-Item Eval
+- Add backwards-compatible `use_cat`, `use_time`, `use_delta` flags to `src/models/sequential.py` and benchmark `id_only`, `no_spatial`, and `no_time`.
+- Run 3-seed stability (`42, 43, 44`) for `cf_bpr`, `sequential`, and `ltr_lgbm`.
+- Benchmark metadata-only inductive ranking over the 4,608 unseen test POIs (`8.89%` cold-item targets).
+
+## Phase 10: Statistical Audit, Slice Eval, Beyond-Accuracy & Expanded Test Suite
+- Compute 95% paired bootstrap CIs, Holm-Wilcoxon tests, slice evaluations (trail length, warm vs cold user, Manhattan vs outer boroughs), and `Novelty@10` / `ILD@10` / popularity concentration.
+- Expand `pytest` coverage (`tests/test_data_integrity.py`, `tests/test_models.py`, `tests/test_api.py`), integrate `ltr_lgbm`/`hybrid_rrf` + optional diversity slider into the web app.
+
+## Phase 11: Full Academic LaTeX Report (`docs/report_template.tex`) & Updated 4:3 Slides
+- Expand the report into a full RQ1-RQ4 academic document with statistical tables, ablations, slice analyses, and NYC qualitative case studies; update `docs/presentation_milestone_vi.tex` and refresh `artifacts/IT4613_NYC_POI_Recommender_Source.zip`.
